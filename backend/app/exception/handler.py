@@ -49,7 +49,7 @@ async def business_exception_handler(request: Request, exc: BusinessException):
     return ResultResponse(
         status_code=exc.code,
         message=exc.message,
-        detail=exc.detail,
+        detail=exc.detail if ENV == DEV else None,
         success=False
     )
 
