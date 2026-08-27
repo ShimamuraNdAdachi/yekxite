@@ -1,0 +1,192 @@
+/**
+ * types/index.ts — 全局 TypeScript 类型定义
+ *
+ * 定义了前后端通信所需的所有数据结构和接口约定。
+ * 按功能模块分为：通用响应、认证、用户、文章、文件上传、文件夹、目录内容。
+ *
+ * 字段命名与后端 schema（backend/app/schema/）保持一致。
+ */
+
+// ========== 通用 API 响应格式 ==========
+export interface ApiResponse<T = unknown> {
+  message: string
+  detail?: string
+  data?: T
+  success: boolean
+}
+
+/** 后端分页响应结构（backend/app/schema/page.py） */
+export interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
+// ========== Auth ==========
+export interface UserCreate {
+  user_name: string
+  password: string
+  nick_name?: string
+  email?: string
+}
+
+export interface UserLogin {
+  unique_identifier: string
+  password: string
+}
+
+export interface TokenData {
+  access_token: string
+  refresh_token: string
+  user_id: number
+  user_name?: string
+  email?: string
+}
+
+// ========== User ==========
+export type UserRole = 'admin' | 'user' | 'guest'
+
+/** 注册接口返回（backend/app/schema/response/user_response.py） */
+export interface UserResponse {
+  id?: number
+  user_name?: string
+  role: UserRole
+  created_at: string
+  nick_name?: string
+  email?: string
+}
+
+/** 当前用户信息（backend/app/schema/response/user_show.py） */
+export interface UserPublic {
+  user_name?: string
+  nick_name?: string
+  email?: string
+  role: UserRole
+  created_at: string
+  updated_at?: string
+}
+
+// ========== Article ==========
+export interface ArticleCreate {
+  title: string
+  content?: string
+  is_visible: boolean
+}
+
+export interface ArticleUpdate {
+  id: string // encrypted ID
+  title: string
+  content?: string
+  is_visible: boolean
+}
+
+/** 公开文章（backend/app/schema/response/article_public.py） */
+export interface ArticlePublic {
+  id: string // encrypted ID
+  title: string
+  content?: string
+  created_at: string
+  updated_at?: string
+}
+
+/** 私有文章（backend/app/schema/response/article_private.py） */
+export interface ArticlePrivate {
+  id: string // encrypted ID
+  title: string
+  content?: string
+  created_at: string
+  updated_at?: string
+}
+
+// ========== File Upload ==========
+/** 创建上传任务请求（backend/app/schema/request/oss_upload_task_request.py） */
+export interface FileUploadBasicData {
+  file_hash: string
+  file_size: number
+  file_name: string
+  file_info?: string
+  parent_folder_id?: string | null // encrypted ID
+}
+
+export interface UploadConfig {
+  chunk_size: number
+  max_file_size: number
+  max_chunks: number
+  allowed_types: string[]
+  disallowed_types: string[]
+}
+
+/** OSS 直传签名（backend/app/schema/response/upload_signature.py） */
+export interface UploadSignature {
+  upload_url: string
+  method: 'POST' | 'PUT'
+  object_key: string
+  expire_at: string
+  strategy: 'form' | 'put' | 'multipart'
+  headers: Record<string, string>
+  form_data: Record<string, string>
+}
+
+/** 创建上传任务响应：秒传返回 { instant: true }，否则返回 { upload_id, signature } */
+export interface UploadTaskResult {
+  upload_id?: string
+  signature?: UploadSignature
+  instant?: boolean
+}
+
+/** 文件元数据（backend/app/schema/response/drive_file_show.py） */
+export interface DriveFileShow {
+  id: string // encrypted ID
+  file_name: string
+  file_size: number
+  file_info?: string | null
+  folder_id: string | null // encrypted ID
+  created_at: string
+  updated_at?: string
+}
+
+/** 目录列表中的文件项（backend/app/schema/response/drive_file_data_show.py） */
+export interface FileDataShow {
+  id: string // encrypted ID
+  file_name: string
+  file_hash: string
+  file_size: number
+  file_info?: string | null
+  folder_id: string | null // encrypted ID
+  created_at: string
+  updated_at?: string
+}
+
+/** 下载链接（backend/app/schema/response/download_url.py） */
+export interface DownloadURL {
+  url: string
+  method: 'GET'
+  expires_at: string
+}
+
+// ========== Folder ==========
+export interface FolderCreate {
+  folder_name: string
+  parent_id?: string | null // encrypted ID
+}
+
+export interface FolderShow {
+  id: string // encrypted ID
+  parent_id?: string | null // encrypted ID
+  name: string
+  created_at: string
+  updated_at?: string
+}
+
+// ========== Directory Content ==========
+export interface BreadcrumbItem {
+  id: string // encrypted folder ID
+  name: string
+}
+
+export interface DirectoryContent {
+  folder_list?: FolderShow[]
+  file_list?: FileDataShow[]
+  breadcrumbs?: BreadcrumbItem[]
+}

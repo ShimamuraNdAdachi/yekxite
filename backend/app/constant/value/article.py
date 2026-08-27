@@ -1,0 +1,6 @@
+from typing import Final
+
+TITLE_MAX_LENGTH: Final[int] = 100
+CONTENT_MAX_LENGTH: Final[int] = 1000000
+TRANSFER_CONTENT_MAX_LENGTH: Final[int] = 100
+PRIVATE_ARTICLE_CONTENT_MAX_LENGTH: Final[int] = 10000

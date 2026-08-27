@@ -1,0 +1,325 @@
+from fastapi import status
+from typing import Any
+
+from app.constant.message.exceptions import *
+
+
+# (
+#     BUSINESS_EXCEPTION_MESSAGE,
+#     USER_NOT_FOUND_EXCEPTION_MESSAGE,
+#     USER_EXCEPTION_MESSAGE,
+#     AUTH_EXCEPTION_MESSAGE,
+#     TOKEN_EXPIRED_EXCEPTION_MESSAGE,
+#     TOKEN_INVALID_EXCEPTION_MESSAGE,
+#     TOKEN_EXCEPTION_MESSAGE,
+#     AUTHENTICATE_EXCEPTION_MESSAGE,
+#     USER_ALREADY_EXISTS_EXCEPTION_MESSAGE,
+#     ARTICLE_EXCEPTION_MESSAGE,
+#     ARTICLE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+#     ARTICLE_DELETE_FAILED_MESSAGE,
+#     ARTICLE_DELETE_FAILED_DETAIL
+# )
+
+class ApplicationError(Exception):
+    pass
+
+
+class InternalException(ApplicationError):
+    def __init__(self, code: int = status.HTTP_500_INTERNAL_SERVER_ERROR, message: str = INTERNAL_SERVER_ERROR_MESSAGE,
+                 detail: Any = None):
+        self.code = code
+        self.message = message
+        self.detail = detail
+
+
+class BusinessException(ApplicationError):
+    """自定义业务异常"""
+
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = BUSINESS_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        self.code = code
+        self.message = message
+        self.detail = detail
+
+
+class UserException(BusinessException):
+    """用户异常"""
+
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = USER_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class UserNotFoundException(UserException):
+    """用户未找到"""
+
+    def __init__(self, code: int = status.HTTP_404_NOT_FOUND, message: str = USER_NOT_FOUND_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class UserAlreadyExistsException(UserException):
+    """用户已存在"""
+
+    def __init__(self, code: int = status.HTTP_403_FORBIDDEN, message: str = USER_ALREADY_EXISTS_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class AuthException(BusinessException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = AUTH_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class AuthenticateException(AuthException):
+    def __init__(self, code: int = status.HTTP_403_FORBIDDEN, message: str = AUTHENTICATE_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class TokenException(AuthException):
+    def __init__(
+            self,
+            code: int = status.HTTP_400_BAD_REQUEST,
+            message: str = TOKEN_EXCEPTION_MESSAGE,
+            detail: Any = None,
+            headers: dict = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        if headers is None:
+            headers = {"WWW-Authenticate": "Bearer"}
+        self.headers = headers
+
+
+class TokenExpiredException(TokenException):
+    def __init__(
+            self,
+            code: int = status.HTTP_401_UNAUTHORIZED,
+            message: str = TOKEN_EXPIRED_EXCEPTION_MESSAGE,
+            detail: Any = None,
+            headers: dict = None
+    ):
+        if headers is None:
+            headers = {"WWW-Authenticate": "Bearer"}
+        super().__init__(code=code, message=message, detail=detail, headers=headers)
+
+
+class TokenInvalidException(TokenException):
+    def __init__(
+            self,
+            code: int = status.HTTP_401_UNAUTHORIZED,
+            message: str = TOKEN_INVALID_EXCEPTION_MESSAGE,
+            detail: Any = None,
+            headers: dict = None
+    ):
+        if headers is None:
+            headers = {"WWW-Authenticate": "Bearer"}
+        super().__init__(code=code, message=message, detail=detail, headers=headers)
+
+
+class ArticleException(BusinessException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = ARTICLE_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class ArticleDeleteFailedException(ArticleException):
+    def __init__(
+            self,
+            code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message: str = ARTICLE_DELETE_FAILED_MESSAGE,
+            detail: Any = ARTICLE_DELETE_FAILED_DETAIL
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class ArticleNotBelongsToUserException(ArticleException):
+    """文章id不属于该用户，说明有人绕过前端进行越权攻击，必须记录攻击者账号，ip，请求文章等信息"""
+
+    def __init__(
+            self,
+            article_id: int,
+            user_id: int,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = ARTICLE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.article_id = article_id
+        self.user_id = user_id
+
+
+class RequestEntityTooLarge(BusinessException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST,
+                 message: str = REQUEST_ENTITY_TOO_LARGE_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileException(BusinessException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = FILE_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileUploadException(FileException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = FILE_UPLOAD_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileUploadSessionExpiredException(FileUploadException):
+    def __init__(self, code: int = status.HTTP_403_FORBIDDEN,
+                 message: str = FILE_UPLOAD_SESSION_EXPIRED_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileUploadSessionNotBelongsToUserException(FileUploadException):
+    """会话id不属于该用户，说明有人绕过前端进行越权攻击，必须记录攻击者账号，ip，请求会话等信息"""
+
+    def __init__(
+            self,
+            user_id: int,
+            session_id: str,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = FILE_UPLOAD_SESSION_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.user_id = user_id
+        self.session_id = session_id
+
+
+class FileUploadSessionsTooMuchException(FileUploadException):
+    def __init__(self, code: int = status.HTTP_429_TOO_MANY_REQUESTS,
+                 message: str = FILE_UPLOAD_SESSION_TOO_MUCH_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileUploadNotCompleteException(FileUploadException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST,
+                 message: str = FILE_UPLOAD_NOT_COMPLETE_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class ChunkFileAlreadyUploadedException(FileUploadException):
+    def __init__(self, code: int = status.HTTP_409_CONFLICT,
+                 message: str = CHUNK_FILE_ALREADY_UPLOADED_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class ChunkFileHashMismatchException(FileUploadException):
+    def __init__(self, code: int = status.HTTP_400_BAD_REQUEST,
+                 message: str = CHUNK_FILE_HASH_MISMATCH_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class FileStorageException(InternalException):
+    def __init__(self, detail: Any, code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+                 message: str = INTERNAL_SERVER_ERROR_MESSAGE):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+# class MergeFileFailed(FileException):
+#     def __init__(
+#             self,
+#             file_path: str,
+#             file_hash: str,
+#             detail: Any,
+#             code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+#             message: str = INTERNAL_SERVER_ERROR_MESSAGE
+#     ):
+#         super().__init__(code=code, message=message, detail=detail)
+#         self.file_path = file_path
+#         self.file_hash = file_hash
+
+class FileSizeInvalidException(FileUploadException):
+    def __init__(
+            self,
+            *,
+            except_size: str,
+            actual_size: str,
+            code: int = status.HTTP_400_BAD_REQUEST,
+            message: str = FILE_SIZE_INVALID_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=f"{message} | expected size:{except_size} | actual size:{actual_size}",
+                         detail=detail)
+
+
+class FileNotBelongsToUserException(FileException):
+    def __init__(
+            self,
+            user_id: int,
+            file_id: int,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = FOLDER_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.user_id = user_id
+        self.file_id = file_id
+
+
+class ReadFileError(InternalException):
+    def __init__(
+            self,
+            *,
+            detail: Any,
+            code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message: str = INTERNAL_SERVER_ERROR_MESSAGE,
+            file_path=None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.file_path = file_path
+
+
+class IdInvalidException(BusinessException):
+    def __init__(
+            self,
+            actual_id: Any,
+            code: int = status.HTTP_422_UNPROCESSABLE_CONTENT,
+            message: str = ID_INVALID_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=(detail, actual_id))
+
+
+class FolderNotBelongsToUserException(BusinessException):
+    def __init__(
+            self,
+            user_id: int,
+            folder_id: int,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = FOLDER_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.user_id = user_id
+        self.folder_id = folder_id
+
+
+class FileNameInvalidException(FileException):
+    def __init__(
+            self,
+            file_name: str,
+            code: int = status.HTTP_400_BAD_REQUEST,
+            message: str = FILE_NAME_INVALID_EXCEPTION_MESSAGE
+    ):
+        super().__init__(code=code, message=message, detail=f"invalid file name:{file_name}")
+
+
+class FolderNameInvalidException(BusinessException):
+    def __init__(
+            self,
+            folder_name: str,
+            code: int = status.HTTP_400_BAD_REQUEST,
+            message: str = FILE_NAME_INVALID_EXCEPTION_MESSAGE
+    ):
+        super().__init__(code=code, message=message, detail=f"invalid file name:{folder_name}")

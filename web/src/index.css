@@ -1,0 +1,16 @@
+/**
+ * index.css — 全局样式入口
+ *
+ * 1. 导入 Tailwind CSS v4
+ * 2. 设置全局字体和渲染优化（抗锯齿）
+ */
+
+@import "tailwindcss";
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* 字体抗锯齿，提升渲染清晰度 */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

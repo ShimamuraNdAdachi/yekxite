@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+## 项目概况
+全栈文件管理系统（云盘 + 文章），文件通过阿里云 OSS 直传（STS 临时凭证）上传并支持秒传去重，另含文章管理模块。详见 `README.md`。
+
+## 技术栈
+- 后端: FastAPI + SQLModel，Python 3.14+，入口 `backend/main.py`
+- 前端: React 19 + TypeScript + Vite + TailwindCSS v4，入口 `web/src/main.tsx`
+- 数据库: PostgreSQL（生产）/ SQLite（开发），连接串在 `backend/.env` 的 `DATABASE_URL`
+- 认证: JWT（access + refresh token）
+- 包管理: 后端 uv，前端 npm
+
+## 目录结构
+- `backend/app/api/routes/` 路由（薄层，只做依赖注入 + 返回响应）
+- `backend/app/service/` 业务逻辑
+- `backend/app/entity/persistent/` SQLModel 表实体
+- `backend/app/schema/` request / response / Page / SecretID 等 Pydantic 模型
+- `backend/app/repository/` 仅内存存储（token 黑名单等，非数据库实体）
+- `backend/app/constant/` url / message / value 常量
+- `backend/app/enum/` 枚举；`backend/app/exception/` 异常；`backend/app/utils/` 工具
+- `web/src/api/` API 封装；`web/src/pages/` 页面；`web/src/store/` zustand；`web/src/types/` 类型
+- 完整说明见 `docs/architecture.md`
+
+## 代码习惯（后端）
+- 分层: route → service → entity/schema；service 直接写 SQLModel `select`，不走 repository（repository 只用于内存存储）
+- URL 常量集中在 `constant/url.py`（`Final[str]`），路由 prefix 用常量拼出；整体前缀 `/api/v1`
+- 统一响应 `ResultResponse`（`JSONResponse` 子类），字段 `{ success, message, data, detail }`：
+  - 原始数据用 `ResultResponse(status_code=..., data=...)`
+  - Pydantic 模型用 `ResultResponse.from_pydantic_object(status_code=..., data=...)`
+- 路由处理函数用 keyword-only 参数 `*,`；注入 `session: SessionDep`、`current_user: CurrentUser`（定义在 `api/deps.py`）
+- ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；service 内用 `decode_id_or_raise(encrypted_id)` 把加密串解成 int 再查库
+- service 构造器收 `session`；写操作加 `@transactional()`（自动 commit/rollback + refresh，见 `db/decorators.py`）；可继承 `SoftDeleteService[Entity]` 获得 create/soft_delete/update_by_id/get_by_id
+- 异常：`exception/errors.py` 自定义层级（`ApplicationError` → `BusinessException`/`InternalException` → 领域异常，带 code/message/detail）；消息在 `constant/message/exceptions.py`；经 `exception/register.py` 注册全局处理
+- 配置：`core/config.py` 的 `Configuration(BaseSettings)`；敏感项读 `backend/.env`（DATABASE_URL、JWT_SECRET_KEY、ID_SECRET_SALT、OSS_*），非敏感读 `backend/config.yml`（`YamlConfigSettingsSource`），嵌套分隔符 `__`；访问如 `Config.local_storage.upload.default_file_upload_session_expiry`
+- 分页：`schema/page.py` 的 `Page[T]`（items/total/page/page_size）；service 返回 `(rows, total)`，route 组 `Page[T]`
+- 实体：SQLModel `table=True`，显式 `__tablename__`；软删除字段 `is_deleted` / `is_visible`；时间戳 `created_at` / `updated_at`（UTC）；用 `@classmethod from_xxx(...)` 做 request→entity 转换
+
+## 代码习惯（前端）
+- `api/client.ts`：axios 实例，`baseURL: '/api/v1'`；请求拦截器自动带 Bearer token（取自 zustand），响应拦截器 401 → 登出并跳 `/login`
+- `api/*.ts`：导出对象，方法统一 `client.get/post<ApiResponse<T>>(path, ...).then(r => r.data)`
+- 类型集中在 `types/index.ts`；`ApiResponse<T> = { success, message, data?, detail? }`
+- 状态用 zustand（`store/authStore.ts`），token 持久化到 localStorage（`access_token`/`refresh_token`）
+- 文件相关工具在 `utils/file.ts`（spark-md5 算 `file_hash`、OSS 直传、formatSize）
+- 开发代理：`vite.config.ts` 把 `/api` 代理到 `http://localhost:8000`
+
+## 关键约定（上传）
+- 秒传去重基于文件级 `file_hash`（前端 spark-md5 计算，后端仅去重与存储，不重算内容哈希）
+- 文件字节不经过后端，客户端直传 OSS；后端仅用 STS 临时凭证签发上传签名
+- 上传会话 `UploadTask` 持久化到 DB，默认 2 小时过期；分片默认 5MB、最大文件 50GB
+- 文件元信息存 `file` 表（FileEntity），归属关系存 `drive_file_share` 表（owner/editor/viewer）
+- 详见 `docs/upload-flow.md`
+
+## 开发命令
+- 后端启动: `cd backend && uv run fastapi dev main.py`
+- 前端开发: `cd web && npm run dev`
+- 前端构建: `cd web && npm run build`
+- 前端测试: `cd web && npm run test`
+- 后端测试: `cd backend && uv run pytest`
+- 类型检查: `cd web && npx tsc -b`
+- 详见 `docs/development.md`
+
+## 文档
+- 架构与目录结构: `docs/architecture.md`
+- 上传流程: `docs/upload-flow.md`
+- 开发指南: `docs/development.md`
+- API 文档: `docs/api.md`

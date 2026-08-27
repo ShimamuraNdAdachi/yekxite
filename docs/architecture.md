@@ -1,0 +1,34 @@
+# 架构与目录结构
+
+## 项目概况
+
+全栈文件管理系统（云盘 + 文章），文件通过 OSS 直传上传（STS 临时凭证）并支持秒传去重，另含文章管理模块。
+
+## 技术栈
+
+- **后端**: FastAPI + SQLModel，Python 3.14+，入口 `backend/main.py`
+- **前端**: React 19 + TypeScript + Vite + TailwindCSS v4，入口 `web/src/main.tsx`
+- **数据库**: PostgreSQL（生产）/ SQLite（开发），连接串在 `.env` 的 `DATABASE_URL`
+- **认证**: JWT（access + refresh token）
+- **包管理**: 后端 uv，前端 npm
+
+## 目录结构
+
+```
+backend/app/
+  api/routes/drive/file/upload.py   # 上传路由（config / task）
+  api/routes/drive/file/file.py     # 文件数据 / 删除 / 下载链接
+  api/routes/drive/folder/folder.py # 文件夹管理
+  api/routes/article.py             # 文章接口（list/create/show/public-show 等）
+  service/drive_file_upload_service.py  # 上传编排（注册任务 → 直传签名 → 回调落地）
+  service/upload_callback_service.py    # OSS 回调分发
+  service/upload_task_service.py        # 上传会话状态机
+  service/storage/                  # 存储 facade（OSS / 数据库 backend）
+  entity/persistent/upload_task.py  # 上传会话（持久化，2 小时过期）
+  core/config.py                    # 全局配置（分片 5MB、最大文件 50GB，读 config.yml/.env）
+web/src/
+  pages/DrivePage.tsx               # 云盘主页面（上传逻辑在此）
+  api/file.ts                       # 上传 API 封装
+  utils/file.ts                     # 文件工具（MD5 计算、OSS 直传）
+  types/index.ts                    # 全局类型定义
+```

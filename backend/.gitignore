@@ -1,0 +1,11 @@
+.env
+.venv
+swagger_static
+logs
+files
+chunks_temp
+*.db
+*__pycache__
+.claude
+.idea
+.pytest_cache

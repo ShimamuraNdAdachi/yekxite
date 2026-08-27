@@ -1,0 +1,37 @@
+app:
+  environment: dev
+  logs_dir: ./logs
+
+
+auth:
+  default_access_token_expiry: 3600        # seconds
+  default_refresh_token_expiry: 86400      # seconds
+  user_max_login_limit: 10
+
+
+local_storage:
+  file_local_storage_dir: ./files
+
+  upload:
+    default_file_upload_session_expiry: 7200   # seconds
+    user_max_upload_sessions: 100
+
+  chunk:
+    shard_files_temp_dir: ./chunks_temp
+    default_chunk_size: 5242880                # 5MB
+    default_max_file_size: 53687091200         # 50GB
+    default_max_chunks: 10000
+
+
+cleanup:
+  temp_shard_files_clean_up_time: 3600
+  expired_tokens_clean_up_time: 10
+  expired_upload_sessions_clean_up_time: 10
+
+
+aliyun:
+  service_endpoint: aliyuncs.com
+  security_token_endpoint: sts.aliyuncs.com
+
+oss:
+  signature_expiry: 10800 # 3h

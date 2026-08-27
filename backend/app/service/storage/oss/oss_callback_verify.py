@@ -1,0 +1,148 @@
+import base64
+import hashlib
+from urllib.parse import urlparse, unquote
+
+import httpx
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+from fastapi import HTTPException, Request, status
+
+
+class OssCallbackVerifier:
+    _PUBLIC_KEY_HOSTS = {
+        "gosspublic.aliyuncs.com",
+        "gosspublic.alicdn.com",
+    }
+
+    def __init__(self):
+        # 简单内存缓存
+        self._public_key_cache: dict[str, bytes] = {}
+
+    async def verify(self, request) -> None:
+        """
+            验证 OSS Callback 请求。
+
+            验证内容：
+            1. Authorization 是否存在
+            2. x-oss-pub-key-url 是否存在
+            3. pub-key-url 是否属于阿里云官方域名
+            4. 下载（或读取缓存）OSS 公钥
+            5. 构造待验签字符串
+            6. RSA-MD5 验签
+
+            验证失败抛出 Exception。
+        """
+        authorization = request.headers.get("authorization")
+        pub_key_url = request.headers.get("x-oss-pub-key-url")
+
+        if not authorization:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Missing Authorization header",
+            )
+
+        if not pub_key_url:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Missing x-oss-pub-key-url header",
+            )
+
+        public_key_url = self._decode_pub_key_url(pub_key_url)
+
+        public_key = await self._load_public_key(public_key_url)
+
+        auth_string = await self._build_auth_string(request)
+
+        signature = base64.b64decode(authorization)
+
+        try:
+            public_key.verify(
+                signature,
+                hashlib.md5(auth_string).digest(),
+                padding.PKCS1v15(),
+                hashes.MD5(),
+            )
+        except InvalidSignature:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Invalid OSS callback signature",
+            )
+
+    def _decode_pub_key_url(self, encoded: str) -> str:
+        """
+        Base64 解码公钥地址，并校验域名。
+        """
+
+        try:
+            url = base64.b64decode(encoded).decode()
+        except Exception:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Invalid public key url",
+            )
+
+        parsed = urlparse(url)
+
+        if parsed.scheme != "https":
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Invalid public key protocol",
+            )
+
+        if parsed.hostname not in self._PUBLIC_KEY_HOSTS:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Invalid public key host",
+            )
+
+        return url
+
+    async def _load_public_key(self, url: str):
+        """
+        下载（或读取缓存）OSS 公钥。
+        """
+
+        if url in self._public_key_cache:
+            pem = self._public_key_cache[url]
+        else:
+            async with httpx.AsyncClient(timeout=5) as client:
+                resp = await client.get(url)
+
+            if resp.status_code != 200:
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "Cannot download OSS public key",
+                )
+
+            pem = resp.content
+
+            self._public_key_cache[url] = pem
+
+        return serialization.load_pem_public_key(pem)
+
+    @staticmethod
+    async def _build_auth_string(request: Request) -> bytes:
+        """
+        OSS 官方要求：
+
+        path[?query]
+        + "\\n"
+        + body
+        """
+
+        raw_path = request.scope["raw_path"].decode("utf-8")
+
+        query = request.scope.get("query_string", b"")
+        if query:
+            raw_path += "?" + query.decode("utf-8")
+
+        if "?" in raw_path:
+            path, query = raw_path.split("?", 1)
+            path = unquote(path) + "?" + query
+        else:
+            path = raw_path
+
+        body = await request.body()
+
+        return path.encode("utf-8") + b"\n" + body

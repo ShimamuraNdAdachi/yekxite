@@ -1,0 +1,30 @@
+# ---- env / secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- Python (backend) ----
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+logs/
+files/
+chunks_temp/
+swagger_static/
+
+# ---- Node (web) ----
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- Claude ----
+.claude/
