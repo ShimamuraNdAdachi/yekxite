@@ -15,6 +15,7 @@ from app.constant.url import OSS_URL, CALLBACK_URL, API_URL, V1_URL, OSS_REQUEST
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.base import DirectUploadBackend
 from app.service.storage.oss.oss_callback_verify import OssCallbackVerifier
+from app.core.logger import app_logger
 
 access_key_id = Config.OSS_ACCESS_KEY_ID
 access_key_secret = Config.OSS_ACCESS_KEY_SECRET
@@ -57,6 +58,7 @@ class OssService(DirectUploadBackend):
             role_session_name=role_session_name
         )
         response = sts_client.assume_role(assume_role_request)
+        app_logger.debug("fetched OSS STS credentials")
         return response.body.credentials.to_map()
 
     @staticmethod
@@ -160,6 +162,7 @@ class OssService(DirectUploadBackend):
         await OssCallbackVerifier().verify(request)
 
     def delete_object(self, object_key: str) -> None:
+        app_logger.info(f"deleting OSS object: bucket={bucket}, key={object_key}")
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 

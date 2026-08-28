@@ -11,7 +11,7 @@ from app.service.common_service import SessionService
 from app.service.token_service import TokenService
 from app.utils.str_regex import check_user_unique_identifier
 from app.db.decorators import transactional
-from app.core.logger import user_logger
+from app.core.logger import user_logger, security_logger
 from app.repository.token_store import token_repository
 
 from app.utils.auth import (
@@ -37,6 +37,7 @@ class AuthService(SessionService):
         password = user_login.password
 
         if identifier_type is None:
+            security_logger.warning(f"login failed: invalid identifier format, identifier={identifier!r}")
             raise authenticate_exception
 
         if identifier_type == "email":
@@ -45,10 +46,12 @@ class AuthService(SessionService):
             user = UserService(self.session).get_user_by_user_name(identifier)
 
         if user is None:
+            security_logger.warning(f"login failed: identifier not found, identifier={identifier!r}")
             raise authenticate_exception
 
         password_verified, update_password_hash = verify_password(password, user.hashed_password)
         if not password_verified:
+            security_logger.warning(f"login failed: incorrect password, user_id={user.id}")
             raise authenticate_exception
         if update_password_hash:
             UserService(self.session).update_user_password_hash(user.id, update_password_hash)
@@ -57,6 +60,7 @@ class AuthService(SessionService):
 
     def log_in(self, user_login: UserLogin) -> TokenData:
         user = self.authenticate(user_login)
+        user_logger.info(f"user logged in: user_name={user.user_name}, user_id={user.id}")
         return TokenService(token_repository).create_token_pairs_and_store(user)
 
     @transactional()
@@ -96,8 +100,10 @@ class AuthService(SessionService):
     @staticmethod
     def log_out(token: str | None) -> bool:
         token_service = TokenService(token_repository)
-        if not token or token_service.get_token(token) is None:
+        token_detail = token_service.get_token(token) if token else None
+        if token_detail is None:
             raise TokenInvalidException
 
+        user_logger.info(f"user logged out: user_id={token_detail.user_id}")
         token_service.revoke_token(token)
         return True

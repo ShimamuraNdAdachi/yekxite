@@ -24,6 +24,7 @@ from app.service.file_service import FileService
 from app.service.folder_service import FolderService
 from app.service.storage.storage_service import StorageService
 from app.service.upload_task_service import UploadTaskService
+from app.core.logger import user_logger
 from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
 from app.utils.storage.object_key import ObjectKeyBuilder
@@ -61,6 +62,7 @@ class DriveFileUploadService(GenericService[DriveFile]):
         # 秒传去重：相同内容已存在则直接绑定，跳过 OSS 上传
         exists_file = FileService(self.session).get_file_by_hash(file_hash)
         if exists_file is not None:
+            user_logger.info(f"instant upload hit (dedup): user_id={user_id}, file_hash={file_hash}, file_name={file_name}")
             self.bind_existing_file(
                 exists_file=exists_file,
                 user_id=user_id,
@@ -87,6 +89,8 @@ class DriveFileUploadService(GenericService[DriveFile]):
             "expired_at": datetime.now(timezone.utc) + timedelta(seconds=DEFAULT_FILE_UPLOAD_SESSION_EXPIRY),
         }))
 
+        user_logger.info(f"upload task registered: user_id={user_id}, file_name={file_name}, "
+                         f"object_key={object_key}, size={file_size}")
         return task, signature
 
     @transactional()
@@ -131,6 +135,8 @@ class DriveFileUploadService(GenericService[DriveFile]):
         object_key = params["object"][0]
         size = int(params["size"][0])
 
+        user_logger.info(f"upload callback received: object_key={object_key}, size={size}")
+
         task = UploadTaskService(self.session).get_by_object_key(object_key)
         if task is None:
             raise FileUploadSessionExpiredException()
@@ -162,4 +168,5 @@ class DriveFileUploadService(GenericService[DriveFile]):
             user_id=task.user_id,
         )
         UploadTaskService(self.session).mark_completed(task.id)
+        user_logger.info(f"upload finalized: user_id={task.user_id}, file_name={task.file_name}, file_id={drive_file.id}")
         return drive_file

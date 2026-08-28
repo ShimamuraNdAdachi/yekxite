@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).parent.parent.parent
 class AppConfig(BaseModel):
     environment: str
     logs_dir: str
+    log_level: str | None = None
 
 
 class AuthConfig(BaseModel):

@@ -1,48 +1,69 @@
 import logging
-from app.core.config import Config
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
-_LOGGER_INSTANCES = {}
-LOGS_DIR = Config.app.logs_dir
+from app.core.config import Config, BASE_DIR
+from app.constant.environment import DEV
+
+_LOGGER_INSTANCES: dict[str, logging.Logger] = {}
+
+# 日志目录：相对路径统一解析到项目根（backend/），并确保目录存在，避免 FileHandler 找不到目录
+LOGS_DIR = Path(Config.app.logs_dir)
+if not LOGS_DIR.is_absolute():
+    LOGS_DIR = BASE_DIR / LOGS_DIR
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+# 单个日志文件最大 10MB，保留 5 个历史文件，避免日志无限增长
+_MAX_BYTES = 10 * 1024 * 1024
+_BACKUP_COUNT = 5
+
+_LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(filename)s:%(lineno)d | %(message)s"
+_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-# ====================== 封装通用日志创建函数（复用代码） ======================
-def get_logger(logger_name, log_file, level=logging.DEBUG):
+def _resolve_level() -> int:
+    """解析日志级别：显式配置优先，否则按环境取默认（dev=DEBUG，prod=INFO）"""
+    configured = Config.app.log_level
+    if configured:
+        return getattr(logging, configured.upper(), logging.INFO)
+    return logging.DEBUG if Config.app.environment == DEV else logging.INFO
+
+
+# 应用统一的默认日志级别
+_DEFAULT_LEVEL = _resolve_level()
+
+
+def get_logger(logger_name: str, log_file: str, level: int = _DEFAULT_LEVEL) -> logging.Logger:
     """
-    创建独立的 logger 实例
+    创建独立的 logger 实例（单例）
     :param logger_name: logger 唯一名称（区分不同 logger）
-    :param log_file: 日志输出文件路径
-    :param level: 日志级别
+    :param log_file: 日志输出文件名（相对 LOGS_DIR）
+    :param level: 日志级别，默认取应用统一级别
     :return: 独立 logger 实例
     """
     if logger_name in _LOGGER_INSTANCES:
         return _LOGGER_INSTANCES[logger_name]
 
-    # 创建/获取命名 logger
     logger = logging.getLogger(logger_name)
-    # 防止重复添加处理器（关键：避免日志重复打印）
-    logger.handlers.clear()
-    # 设置日志级别
     logger.setLevel(level)
-    # 禁止向上传递日志到根 logger（避免重复输出）
     logger.propagate = False
+    logger.handlers.clear()
 
-    # 定义日志格式
-    formatter = logging.Formatter(
-        '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+
+    file_handler = RotatingFileHandler(
+        LOGS_DIR / log_file,
+        maxBytes=_MAX_BYTES,
+        backupCount=_BACKUP_COUNT,
+        encoding="utf-8",
     )
-
-    # 文件处理器：写入日志文件
-    file_handler = logging.FileHandler(log_file, encoding='utf-8')
     file_handler.setFormatter(formatter)
-
-    # 控制台处理器：可选（按需添加）
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(formatter)
-
-    # 给 logger 添加处理器
     logger.addHandler(file_handler)
-    # 仅主程序 logger 输出控制台
-    if logger_name == "app_logger":
+
+    # 主程序 logger 始终输出控制台（便于观察启动/报错）；开发环境下其余 logger 也输出控制台便于调试
+    if logger_name == "app_logger" or Config.app.environment == DEV:
+        console_handler = logging.StreamHandler()
+        console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)
 
     _LOGGER_INSTANCES[logger_name] = logger
@@ -51,12 +72,12 @@ def get_logger(logger_name, log_file, level=logging.DEBUG):
 
 # ====================== 实例化多个独立 logger ======================
 # 接口模块 logger
-api_logger = get_logger("api_logger", f"{LOGS_DIR}/api.log")
+api_logger = get_logger("api_logger", "api.log")
 # 数据库模块 logger
-db_logger = get_logger("db_logger", f"{LOGS_DIR}/db.log")
+db_logger = get_logger("db_logger", "db.log")
 # 主程序 logger
-app_logger = get_logger("app_logger", f"{LOGS_DIR}/app.log")
+app_logger = get_logger("app_logger", "app.log")
 # 安全 logger
-security_logger = get_logger("security_logger", f"{LOGS_DIR}/security.log")
+security_logger = get_logger("security_logger", "security.log")
 # 用户 logger
-user_logger = get_logger("user_logger", f"{LOGS_DIR}/user.log")
+user_logger = get_logger("user_logger", "user.log")

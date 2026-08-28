@@ -7,6 +7,7 @@ from sqlmodel import Session
 from app.enum.storage_scene import UploadScene
 from app.service.drive_file_upload_service import DriveFileUploadService
 from app.utils.storage.object_key import ObjectKeyBuilder
+from app.core.logger import app_logger
 
 
 class UploadCallbackHandler(Protocol):
@@ -48,4 +49,5 @@ class UploadCallbackService:
     async def handle(cls, request: Request, session: Session) -> None:
         scene = await cls.resolve_scene(request)
         handler_cls = cls.get_handler(scene)
+        app_logger.info(f"dispatch upload callback: scene={scene}, handler={handler_cls.__name__}")
         await handler_cls(session).handle_callback(request)

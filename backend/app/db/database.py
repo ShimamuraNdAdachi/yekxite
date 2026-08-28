@@ -16,7 +16,7 @@ def get_db_engine() -> Engine:
     if _engine is None:
         if not DB_URL:
             raise ValueError("DATABASE_URL unset")
-        db_logger.info("print executed SQL")
+        db_logger.debug("creating database engine")
         _engine = create_engine(
             str(DB_URL),
             connect_args={"check_same_thread": False},
@@ -46,7 +46,7 @@ def init_db() -> None:
         with engine.begin() as conn:
             statement = text("select 'hello';")
             result = conn.execute(statement)
-            db_logger.info(result.all())
+            db_logger.debug(result.all())
             db_logger.info("initial database successful")
     except Exception as e:
         # 此处日志记录不能放在全局异常处理处记录，此时app异常处理实例还未注册，且初始化出现的异常不应该由全局异常处理器处理

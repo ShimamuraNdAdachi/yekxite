@@ -1,6 +1,7 @@
 app:
   environment: dev
   logs_dir: ./logs
+  # log_level: debug   # 可选，覆盖按环境默认的日志级别（dev=debug, prod=info）；可取值 debug/info/warning/error
 
 
 auth:

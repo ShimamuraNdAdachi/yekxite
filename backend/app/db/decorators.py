@@ -25,10 +25,10 @@ def transactional(db_attr: str = 'session'):
                 # if result is not None:
                 #     db_session.refresh(result)
 
-                db_logger.info(f"Transaction commited:{func.__name__}")
+                db_logger.debug(f"transaction committed: {func.__name__}")
                 return result
             except Exception as e:
-                db_logger.info(f"Transaction failed,the error:{e}")
+                db_logger.error(f"transaction failed in {func.__name__}: {e}", exc_info=True)
                 db_session.rollback()
                 raise
 

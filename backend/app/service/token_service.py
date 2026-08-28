@@ -6,6 +6,7 @@ from app.service.common_service import BaseService
 from app.entity.non_persistent.token_details import TokenDetails
 from app.entity.persistent.user import User
 from app.core.config import Config
+from app.core.logger import security_logger
 from app.repository.token_store import TokenStore
 from app.schema.response.token_data import TokenData
 from app.schema.token_object import TokenObject
@@ -93,6 +94,7 @@ class TokenService(BaseService):
 
         if self.get_user_login_count(user.id) > USER_MAX_LOGIN_LIMIT:
             earliest_access_token = self.get_user_earliest_access_token(user.id)
+            security_logger.warning(f"login limit exceeded, revoking earliest access token for user_id={user.id}")
             self.revoke_token(earliest_access_token.key)
 
         self.add_token(
