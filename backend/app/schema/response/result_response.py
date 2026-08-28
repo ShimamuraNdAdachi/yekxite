@@ -16,7 +16,6 @@ class ResultResponse(JSONResponse):
             data: Any = None,
             success: bool = True
     ):
-
         content = {
             "message": message,
             "detail": detail,
@@ -52,7 +51,7 @@ class ResultResponse(JSONResponse):
             data=data_dict,
             success=success
         )
-    
+
     @classmethod
     def ok(
             cls,
