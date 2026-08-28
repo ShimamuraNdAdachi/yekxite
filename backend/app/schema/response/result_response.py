@@ -52,3 +52,136 @@ class ResultResponse(JSONResponse):
             data=data_dict,
             success=success
         )
+    
+    @classmethod
+    def ok(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=200,
+            message="OK",
+            detail=detail,
+            data=data,
+            success=True
+        )
+
+    @classmethod
+    def created(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=201,
+            message="Created",
+            detail=detail,
+            data=data,
+            success=True
+        )
+
+    @classmethod
+    def no_content(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=204,
+            message="No Content",
+            detail=detail,
+            data=data,
+            success=True
+        )
+
+    @classmethod
+    def bad_request(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            message: str = "Bad Request",
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=400,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
+
+    @classmethod
+    def unauthorized(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            message: str = "Unauthorized",
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=401,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
+
+    @classmethod
+    def forbidden(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            message: str = "Forbidden",
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=403,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
+
+    @classmethod
+    def not_found(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            message: str = "Not Found",
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=404,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
+
+    @classmethod
+    def internal_server_error(
+            cls,
+            headers: Mapping[str, str] | None = None,
+            message: str = "Internal Server Error",
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=500,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
