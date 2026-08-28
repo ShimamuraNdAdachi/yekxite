@@ -90,9 +90,10 @@ class DriveFileService(SoftDeleteService[DriveFile]):
                 (DriveFile.id == drive_file_id) & (DriveFile.folder_id == None) & (DriveFile.is_deleted == False)
             )
             drive_file = self.session.exec(statement1).first()
-            statement2 = select(FileEntity).where(FileEntity.id == drive_file.file_id)
-            file = self.session.exec(statement2).first()
-            if drive_file and file is not None:
+            if drive_file is None:
+                continue
+            file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()
+            if file is not None:
                 drive_resources.append(
                     DriveFileWithFile.model_validate({
                         "drive": drive_file,
