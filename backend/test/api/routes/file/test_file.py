@@ -110,11 +110,11 @@ class TestDownloadUrl:
     def test_download_url_success(self, test_client, db_session, monkeypatch):
         captured = {}
 
-        def fake_download_url(object_key, bucket=None):
+        def fake_download_url(object_key, source=None):
             captured["object_key"] = object_key
-            captured["bucket"] = bucket
+            captured["source"] = source
             return DownloadURL(
-                url=f"https://{bucket}.oss.example/object",
+                url=f"https://{source}.oss.example/object",
                 method="GET",
                 expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
             )
@@ -131,14 +131,14 @@ class TestDownloadUrl:
         assert data["url"]
         assert data["expires_at"]
         # bucket 应从数据库 uri（bucket/drive.txt）中解析
-        assert captured["bucket"] == "bucket"
+        assert captured["source"] == "bucket"
         assert captured["object_key"] == "drive.txt"
 
     def test_download_other_user_forbidden(self, test_client, db_session, monkeypatch):
         monkeypatch.setattr(
             StorageService,
             "get_download_url",
-            lambda object_key, bucket=None: DownloadURL(
+            lambda object_key, source=None: DownloadURL(
                 url="https://x.oss.example/object",
                 method="GET",
                 expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
