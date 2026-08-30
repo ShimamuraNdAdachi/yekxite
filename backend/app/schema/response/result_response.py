@@ -56,16 +56,35 @@ class ResultResponse(JSONResponse):
     def ok(
             cls,
             headers: Mapping[str, str] | None = None,
+            message: str = "OK",
             detail: str = None,
             data: Any = None
     ):
         return cls(
             headers=headers,
             status_code=200,
-            message="OK",
+            message=message,
             detail=detail,
             data=data,
             success=True
+        )
+
+    @classmethod
+    def result(
+            cls,
+            success: bool,
+            headers: Mapping[str, str] | None = None,
+            message: str = None,
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=200,
+            message=message,
+            detail=detail,
+            data=data,
+            success=success
         )
 
     @classmethod
@@ -179,6 +198,24 @@ class ResultResponse(JSONResponse):
         return cls(
             headers=headers,
             status_code=500,
+            message=message,
+            detail=detail,
+            data=data,
+            success=False
+        )
+
+    @classmethod
+    def error(
+            cls,
+            status_code: int,
+            headers: Mapping[str, str] | None = None,
+            message: str = None,
+            detail: str = None,
+            data: Any = None
+    ):
+        return cls(
+            headers=headers,
+            status_code=status_code,
             message=message,
             detail=detail,
             data=data,
