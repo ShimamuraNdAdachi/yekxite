@@ -72,8 +72,8 @@ class GenericService(SessionService, Generic[EntityType]):
         update_data = entity_in.model_dump() if hasattr(entity_in, 'model_dump') else dict(entity_in)
 
         for key, value in update_data.items():
-            # 跳过不可更新字段（如id、create_time）
-            if key not in ['id', 'create_time'] and value is not None:
+            # 跳过不可更新字段（如id、created_at）
+            if key not in ['id', 'created_at'] and value is not None:
                 setattr(entity, key, value)
 
         return entity
