@@ -78,18 +78,6 @@ class GenericService(SessionService, Generic[EntityType]):
 
         return entity
 
-    @handle_db_error()
-    def soft_delete(self, entity_id: int) -> bool:
-        entity = self.get_by_id(entity_id)
-        if not entity:
-            return False
-
-        # 只在字段存在时才处理
-        if hasattr(entity, "is_deleted"):
-            setattr(entity, "is_deleted", True)
-
-        return True
-
 
 class SoftDeleteService(GenericService[EntityType], Generic[EntityType]):
     def __init__(
