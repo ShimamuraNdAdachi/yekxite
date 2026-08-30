@@ -130,7 +130,7 @@ async def article_not_belongs_to_user_exception_handler(request: Request, exc: A
 async def file_upload_session_not_belongs_to_user_exception_handler(request: Request,
                                                                     exc: FileUploadSessionNotBelongsToUserException):
     security_logger.info(
-        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},article id:{exc.session_id} | Horizontal privilege escalation attack(this upload session do not belong to the user) | attack detail: {exc.detail}"
+        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},session id:{exc.session_id} | Horizontal privilege escalation attack(this upload session do not belong to the user) | attack detail: {exc.detail}"
     )
     return ResultResponse.error(
         status_code=exc.code,
@@ -141,7 +141,7 @@ async def file_upload_session_not_belongs_to_user_exception_handler(request: Req
 
 async def folder_not_belongs_to_user_exception(request: Request, exc: FolderNotBelongsToUserException):
     security_logger.info(
-        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},article id:{exc.folder_id} | Horizontal privilege escalation attack(this folder do not belong to the user) | attack detail: {exc.detail}"
+        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},folder id:{exc.folder_id} | Horizontal privilege escalation attack(this folder do not belong to the user) | attack detail: {exc.detail}"
     )
     return ResultResponse.error(
         status_code=exc.code,
@@ -152,7 +152,7 @@ async def folder_not_belongs_to_user_exception(request: Request, exc: FolderNotB
 
 async def file_not_belongs_to_user_exception_handler(request: Request, exc: FileNotBelongsToUserException):
     security_logger.info(
-        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},article id:{exc.file_id} | Horizontal privilege escalation attack(this file do not belong to the user) | attack detail: {exc.detail}"
+        f"【Attack Alert】client IP: {request.state.client_ip} | user id:{exc.user_id},file id:{exc.file_id} | Horizontal privilege escalation attack(this file do not belong to the user) | attack detail: {exc.detail}"
     )
     return ResultResponse.error(
         status_code=exc.code,
