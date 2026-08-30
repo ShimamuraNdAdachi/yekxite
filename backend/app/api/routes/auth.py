@@ -23,8 +23,7 @@ def sign_in(
         session: SessionDep,
         login_data: UserLogin
 ):
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.ok(
         message=LOGIN_SUCCESS,
         data=AuthService(session).log_in(login_data).model_dump()
     )
@@ -33,4 +32,4 @@ def sign_in(
 @router.post(f"/{LOG_OUT_URL}")
 def log_out(*, token: TokenDep):
     AuthService.log_out(token)
-    return ResultResponse(status_code=status.HTTP_200_OK, message=LOGOUT_SUCCESS)
+    return ResultResponse.ok(message=LOGOUT_SUCCESS)

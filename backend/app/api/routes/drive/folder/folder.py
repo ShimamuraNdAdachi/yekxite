@@ -17,7 +17,7 @@ def create_folder(session: SessionDep, current_user: CurrentUser, folder_create:
     folder = FolderService(session).create_user_folder(user_id=current_user.id,
                                                        folder_name=folder_create.folder_name,
                                                        folder_parent_id=folder_create.parent_id)
-    return ResultResponse(
+    return ResultResponse.ok(
         data=FolderShow.from_folder(folder)
     )
 
@@ -32,20 +32,20 @@ def show_items(session: SessionDep, current_user: CurrentUser, folder_id: str):
         breadcrumbs=FolderService(session).get_folder_path_breadcrumbs_by_secret_id(folder_id)
     )
 
-    return ResultResponse(
+    return ResultResponse.ok(
         data=bundle
     )
 
 
 @router.get(f"/{GET_FOLDER_DATA_URL}")
 def get_folder_data(session: SessionDep, current_user: CurrentUser, folder_id: str):
-    return ResultResponse(
+    return ResultResponse.ok(
         data=FolderService(session).get_user_folder_data_by_id(folder_id=folder_id, user_id=current_user.id)
     )
 
 
 @router.get(f"/{DELETE_FOLDER_URL}")
 def delete_folder(session: SessionDep, current_user: CurrentUser, folder_id: str):
-    return ResultResponse(
+    return ResultResponse.result(
         success=FolderService(session).mark_user_folder_as_deleted(user_id=current_user.id, folder_id=folder_id)
     )

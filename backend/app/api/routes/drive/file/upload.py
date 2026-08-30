@@ -21,7 +21,7 @@ DEFAULT_MAX_CHUNKS = Config.local_storage.chunk.default_max_chunks
 
 @router.get(f"/{FILE_UPLOAD_CONFIG_URL}")
 def get_file_upload_config():
-    return ResultResponse(
+    return ResultResponse.ok(
         message=GET_FILE_UPLOAD_CONFIG_MESSAGE,
         data={
             "chunk_size": DEFAULT_CHUNK_SIZE,
@@ -52,9 +52,9 @@ def create_upload_task(
 
     if task is None:
         # 秒传命中：内容已存在，直接绑定，无需再上传
-        return ResultResponse(message=UPLOAD_FILE_SUCCESS, data={"instant": True})
+        return ResultResponse.ok(message=UPLOAD_FILE_SUCCESS, data={"instant": True})
 
-    return ResultResponse(
+    return ResultResponse.ok(
         message=GET_FILE_UPLOAD_CONFIG_MESSAGE,
         data={"upload_id": task.id, "signature": signature},
     )

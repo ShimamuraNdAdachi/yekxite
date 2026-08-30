@@ -39,8 +39,7 @@ def list_all_articles(
 ):
     rows, total = ArticleService(session).list_all_visible_articles(content_max_length, page, page_size)
     items = ArticlePublicCollection.convert_by_raw_article_rows(rows).root
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.ok(
         data=Page[ArticlePublic](items=items, total=total, page=page, page_size=page_size)
     )
 
@@ -60,8 +59,7 @@ def create_article(
 
 @router.post(f"/{ARTICLE_DELETE_URL}")
 def delete_article(*, session: SessionDep, current_user: CurrentUser, article_id: str):
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.result(
         message=DELETE_SUCCESS_MESSAGE,
         success=ArticleService(session=session).mark_user_article_as_deleted(
             user_id=current_user.id,
@@ -93,16 +91,14 @@ def get_article(*, session: SessionDep, current_user: CurrentUser, article_id: s
 @router.get(f"/{ARTICLE_PUBLIC_SHOW_URL}")
 def get_public_article(*, session: SessionDep, article_id: str):
     article = ArticleService(session).get_public_article_by_id(article_id)
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.ok(
         data=ArticlePublic.from_article_entity(article) if article else None
     )
 
 
 @router.get(f"/{GET_ALL_ARTICLE_ID_URL}")
 def get_user_all_article_id(*, session: SessionDep, current_user: CurrentUser):
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.ok(
         data=ArticleIDList.from_link_orm_list(ArticleUserLinkService(session).get_user_all_article_id(current_user.id))
     )
 
@@ -123,7 +119,6 @@ def get_user_all_articles(
         page_size=page_size
     )
     items = ArticlePrivateCollection.convert_by_raw_article_rows(rows).root
-    return ResultResponse(
-        status_code=status.HTTP_200_OK,
+    return ResultResponse.ok(
         data=Page[ArticlePrivate](items=items, total=total, page=page, page_size=page_size)
     )

@@ -14,7 +14,7 @@ router.include_router(upload.router)
 
 @router.get(f"/{GET_FILE_DATA_URL}")
 def get_file_data(session: SessionDep, current_user: CurrentUser, file_id: str):
-    return ResultResponse(
+    return ResultResponse.ok(
         data=DriveFileShow.from_drive_file_with_file(
             DriveFileService(session).get_user_drive_file_with_file_by_secret_id(user_id=current_user.id, file_id=file_id)
         )
@@ -23,13 +23,13 @@ def get_file_data(session: SessionDep, current_user: CurrentUser, file_id: str):
 
 @router.get(f"/{DELETE_FILE_URL}")
 def delete_file(session: SessionDep, current_user: CurrentUser, file_id: str):
-    return ResultResponse(
+    return ResultResponse.result(
         success=DriveFileService(session).mark_user_file_as_deleted(user_id=current_user.id, file_id=file_id)
     )
 
 
 @router.get(f"/{GET_DOWNLOAD_URL}")
 def get_download_url(session: SessionDep, current_user: CurrentUser, file_id: str):
-    return ResultResponse(
+    return ResultResponse.ok(
         data=DriveFileService(session).get_user_file_download_url(user_id=current_user.id, file_id=file_id)
     )

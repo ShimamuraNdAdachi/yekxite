@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter
 
 from app.schema.response.result_response import ResultResponse
 from app.constant.message.utils import ALIVE_MESSAGE
@@ -9,4 +9,4 @@ router = APIRouter(prefix=f"/{UTILS_URL}", tags=["utils"])
 
 @router.get(f"/{UTILS_HEALTH_CHECK_URL}")
 async def health_check():
-    return ResultResponse(status_code=status.HTTP_200_OK, message=ALIVE_MESSAGE)
+    return ResultResponse.ok(message=ALIVE_MESSAGE)
