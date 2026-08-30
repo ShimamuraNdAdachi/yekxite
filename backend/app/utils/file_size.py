@@ -59,10 +59,14 @@ class FileSize:
     def gb(self):
         return self.bytes / self.UNITS["GB"]
 
+    @property
+    def tb(self):
+        return self.bytes / self.UNITS["TB"]
+
     # 格式化输出
     def __str__(self):
         if self.bytes >= self.UNITS["TB"]:
-            return f"{self.gb:.2f} TB"
+            return f"{self.tb:.2f} TB"
         elif self.bytes >= self.UNITS["GB"]:
             return f"{self.gb:.2f} GB"
         elif self.bytes >= self.UNITS["MB"]:
