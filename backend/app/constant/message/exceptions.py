@@ -54,6 +54,10 @@ FILE_SIZE_INVALID_EXCEPTION_MESSAGE: Final[str] = "file size invalid!"
 
 FILE_NAME_INVALID_EXCEPTION_MESSAGE: Final[str] = "file name invalid!"
 
+FOLDER_NAME_INVALID_EXCEPTION_MESSAGE: Final[str] = "folder name invalid!"
+
 ID_INVALID_EXCEPTION_MESSAGE: Final[str] = "id invalid"
+
+FILE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE: Final[str] = "permission denied"
 
 FOLDER_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE: Final[str] = "permission denied"

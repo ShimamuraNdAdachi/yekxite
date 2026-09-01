@@ -259,7 +259,7 @@ class FileNotBelongsToUserException(FileException):
             user_id: int,
             file_id: int,
             code: int = status.HTTP_403_FORBIDDEN,
-            message: str = FOLDER_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
+            message: str = FILE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
             detail: Any = None
     ):
         super().__init__(code=code, message=message, detail=detail)
@@ -320,6 +320,6 @@ class FolderNameInvalidException(BusinessException):
             self,
             folder_name: str,
             code: int = status.HTTP_400_BAD_REQUEST,
-            message: str = FILE_NAME_INVALID_EXCEPTION_MESSAGE
+            message: str = FOLDER_NAME_INVALID_EXCEPTION_MESSAGE
     ):
-        super().__init__(code=code, message=message, detail=f"invalid file name:{folder_name}")
+        super().__init__(code=code, message=message, detail=f"invalid folder name:{folder_name}")
