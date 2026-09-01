@@ -30,9 +30,10 @@ cleanup:
   expired_upload_sessions_clean_up_time: 10
 
 
-aliyun:
-  service_endpoint: aliyuncs.com
-  security_token_endpoint: sts.aliyuncs.com
-
 oss:
   signature_expiry: 10800 # 3h
+  public_key_hosts:
+    - gosspublic.aliyuncs.com
+    - gosspublic.alicdn.com
+  service_endpoint: aliyuncs.com
+  security_token_endpoint: sts.aliyuncs.com

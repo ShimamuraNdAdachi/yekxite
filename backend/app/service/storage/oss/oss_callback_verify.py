@@ -8,13 +8,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from fastapi import HTTPException, Request, status
 
+from app.core.config import Config
+
+public_key_hosts = Config.oss.public_key_hosts
+
 
 class OssCallbackVerifier:
-    _PUBLIC_KEY_HOSTS = {
-        "gosspublic.aliyuncs.com",
-        "gosspublic.alicdn.com",
-    }
-
     def __init__(self):
         # 简单内存缓存
         self._public_key_cache: dict[str, bytes] = {}
@@ -90,7 +89,7 @@ class OssCallbackVerifier:
                 "Invalid public key protocol",
             )
 
-        if parsed.hostname not in self._PUBLIC_KEY_HOSTS:
+        if parsed.hostname not in public_key_hosts:
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN,
                 "Invalid public key host",

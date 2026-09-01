@@ -45,9 +45,7 @@ class CleanupConfig(BaseModel):
 
 class OssConfig(BaseModel):
     signature_expiry: int
-
-
-class AliyunConfig(BaseModel):
+    public_key_hosts: list[str]
     service_endpoint: str
     security_token_endpoint: str
 
@@ -121,7 +119,6 @@ class Configuration(BaseSettings):
     auth: AuthConfig
     local_storage: LocalStorageConfig
     cleanup: CleanupConfig
-    aliyun: AliyunConfig
     oss: OssConfig
 
     # 非敏感配置,读取自yml文件

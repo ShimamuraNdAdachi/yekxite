@@ -22,8 +22,8 @@ access_key_secret = Config.OSS_ACCESS_KEY_SECRET
 role_arn_for_oss_upload = Config.ROLE_ARN_FOR_OSS_UPLOAD
 region = Config.OSS_REGION
 bucket = Config.OSS_BUCKET
-token_endpoint = Config.aliyun.security_token_endpoint
-endpoint = Config.aliyun.service_endpoint
+token_endpoint = Config.oss.security_token_endpoint
+endpoint = Config.oss.service_endpoint
 callback = Config.OSS_CALLBACK_URL
 expiry = Config.oss.signature_expiry
 
