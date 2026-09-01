@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs
 
-from fastapi import Request
+from fastapi import Request, status
 from sqlmodel import Session
 
+from app.constant.message.exceptions import CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE
 from app.core.config import Config
 from app.db.decorators import transactional
 from app.entity.persistent.drive_file import DriveFile
@@ -12,6 +12,7 @@ from app.entity.persistent.upload_task import UploadTask
 from app.enum.storage_scene import UploadScene
 from app.enum.upload_task_status import UploadTaskStatus
 from app.exception.errors import (
+    BusinessException,
     FileNameInvalidException,
     FileSizeInvalidException,
     FileUploadSessionExpiredException,
@@ -25,6 +26,7 @@ from app.service.folder_service import FolderService
 from app.service.storage.storage_service import StorageService
 from app.service.upload_task_service import UploadTaskService
 from app.core.logger import user_logger
+from app.utils.callback import parse_callback_form
 from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
 from app.utils.storage.object_key import ObjectKeyBuilder
@@ -130,10 +132,16 @@ class DriveFileUploadService(GenericService[DriveFile]):
     async def handle_callback(self, request: Request) -> None:
         await StorageService.verify_callback(request)
 
-        body = await request.body()
-        params = parse_qs(body.decode("utf-8"))
-        object_key = params["object"][0]
-        size = int(params["size"][0])
+        params = parse_callback_form(await request.body(), required=("object", "size"))
+        object_key = params["object"]
+        try:
+            size = int(params["size"])
+        except ValueError:
+            raise BusinessException(
+                code=status.HTTP_400_BAD_REQUEST,
+                message=CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE,
+                detail=f"invalid callback size: {params['size']}",
+            )
 
         user_logger.info(f"upload callback received: object_key={object_key}, size={size}")
 

@@ -1,11 +1,13 @@
 from typing import Protocol
-from urllib.parse import parse_qs
 
-from fastapi import Request
+from fastapi import Request, status
 from sqlmodel import Session
 
+from app.constant.message.exceptions import CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE
 from app.enum.storage_scene import UploadScene
+from app.exception.errors import BusinessException
 from app.service.drive_file_upload_service import DriveFileUploadService
+from app.utils.callback import parse_callback_form
 from app.utils.storage.object_key import ObjectKeyBuilder
 from app.core.logger import app_logger
 
@@ -39,11 +41,17 @@ class UploadCallbackService:
 
     @classmethod
     async def resolve_scene(cls, request: Request) -> UploadScene:
-        body = await request.body()
-        params = parse_qs(body.decode("utf-8"))
-        object_key = params["object"][0]
-        _, scene_value, _ = ObjectKeyBuilder.parse(object_key)
-        return UploadScene(scene_value)
+        params = parse_callback_form(await request.body(), required=("object",))
+        object_key = params["object"]
+        try:
+            _, scene_value, _ = ObjectKeyBuilder.parse(object_key)
+            return UploadScene(scene_value)
+        except ValueError:
+            raise BusinessException(
+                code=status.HTTP_400_BAD_REQUEST,
+                message=CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE,
+                detail=f"invalid callback object key: {object_key}",
+            )
 
     @classmethod
     async def handle(cls, request: Request, session: Session) -> None:
