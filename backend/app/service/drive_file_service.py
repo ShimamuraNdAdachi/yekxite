@@ -32,12 +32,15 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         decoded_drive_file_id = decode_id_or_raise(file_id)
         DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=decoded_drive_file_id)
         drive_file = self.get_drive_file_by_id(decoded_drive_file_id)
-        statement = select(FileEntity).where(FileEntity.id == drive_file.file_id)
-        file = self.session.exec(statement).first()
+        if drive_file is None:
+            return None
+        file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()
+        if file is None:
+            return None
         return DriveFileWithFile.model_validate({
             "drive": drive_file,
             "file": file
-        }) if drive_file and file is not None else None
+        })
 
     def get_drive_file_with_file_by_folder_id(self, folder_id: int) -> list[DriveFileWithFile]:
         # statement1 = select(DriveFile).where((DriveFile.folder_id == folder_id) & (DriveFile.is_deleted == False))

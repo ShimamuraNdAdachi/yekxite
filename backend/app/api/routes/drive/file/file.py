@@ -14,10 +14,12 @@ router.include_router(upload.router)
 
 @router.get(f"/{GET_FILE_DATA_URL}")
 def get_file_data(session: SessionDep, current_user: CurrentUser, file_id: str):
+    resource = DriveFileService(session).get_user_drive_file_with_file_by_secret_id(
+        user_id=current_user.id,
+        file_id=file_id
+    )
     return ResultResponse.ok(
-        data=DriveFileShow.from_drive_file_with_file(
-            DriveFileService(session).get_user_drive_file_with_file_by_secret_id(user_id=current_user.id, file_id=file_id)
-        )
+        data=DriveFileShow.from_drive_file_with_file(resource) if resource else None
     )
 
 

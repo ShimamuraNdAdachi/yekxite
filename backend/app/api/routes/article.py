@@ -81,10 +81,10 @@ def modify_article(*, session: SessionDep, current_user: CurrentUser, article_in
 
 @router.get(f"/{ARTICLE_GET_URL}")
 def get_article(*, session: SessionDep, current_user: CurrentUser, article_id: str):
+    article = ArticleService(session).get_user_article_by_id(article_id=article_id, user_id=current_user.id)
     return ResultResponse.from_pydantic_object(
         status_code=status.HTTP_200_OK,
-        data=ArticlePrivate.from_article_entity(
-            ArticleService(session).get_user_article_by_id(article_id=article_id, user_id=current_user.id))
+        data=ArticlePrivate.from_article_entity(article) if article else None
     )
 
 
