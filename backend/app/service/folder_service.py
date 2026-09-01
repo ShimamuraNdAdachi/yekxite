@@ -120,7 +120,7 @@ class FolderService(SoftDeleteService[Folder]):
     def get_folder_by_id(self, folder_id: int) -> Folder:
         return self.session.exec(select(Folder).where((folder_id == Folder.id) & (Folder.is_deleted == False))).first()
 
-    def get_user_folder_data_by_id(self, folder_id: str, user_id: int):
+    def get_user_folder_data_by_secret_id(self, folder_id: str, user_id: int):
         decoded_folder_id = decode_id_or_raise(folder_id)
         self.validate_ownership(folder_id=decoded_folder_id, user_id=user_id)
         return self.get_folder_by_id(decoded_folder_id)

@@ -39,8 +39,9 @@ def show_items(session: SessionDep, current_user: CurrentUser, folder_id: str):
 
 @router.get(f"/{GET_FOLDER_DATA_URL}")
 def get_folder_data(session: SessionDep, current_user: CurrentUser, folder_id: str):
+    folder = FolderService(session).get_user_folder_data_by_secret_id(folder_id=folder_id, user_id=current_user.id)
     return ResultResponse.ok(
-        data=FolderService(session).get_user_folder_data_by_id(folder_id=folder_id, user_id=current_user.id)
+        data=FolderShow.from_folder(folder) if folder else None
     )
 
 
