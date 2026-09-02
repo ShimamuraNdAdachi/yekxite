@@ -1,4 +1,4 @@
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 from typing import TypeVar, Generic, Any
 from app.db.decorators import handle_db_error
 
@@ -57,6 +57,9 @@ class GenericService(SessionService, Generic[EntityType]):
 
     def get_by_id(self, entity_id: int) -> EntityType | None:
         return self.session.get(self.entity_class, entity_id)
+
+    def get_entity_count(self):
+        return self.session.exec(select(func.count()).select_from(self.entity_class)).one()
 
     @handle_db_error()
     def update_by_id(self, entity_id: int, entity_in: EntityType) -> EntityType | None:

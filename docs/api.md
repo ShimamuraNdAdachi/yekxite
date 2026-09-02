@@ -59,6 +59,36 @@
 
 ---
 
+## 管理模块 (Admin)
+
+> 仅 `admin` 角色可访问，缺少权限返回 `403 Forbidden`。
+
+### 1. 用户列表
+- **接口**: `GET /api/v1/admin/users`
+- **描述**: 分页获取所有用户
+- **认证**: 需要 Bearer Token（admin 角色）
+- **查询参数**:
+  - `page` (可选): 页码，默认 1
+  - `page_size` (可选): 每页条数，默认 10
+- **响应**:
+  - 成功: `200 OK` - 返回 `{items, total, page, page_size}`，item 含加密 `id`、`user_name`、`nick_name`、`email`、`role`、`created_at`
+
+### 2. 修改用户角色
+- **接口**: `POST /api/v1/admin/users/{user_id}/role`
+- **描述**: 修改指定用户的角色
+- **认证**: 需要 Bearer Token（admin 角色）
+- **路径参数**:
+  - `user_id`: 用户的加密ID
+- **请求参数**:
+  ```json
+  { "role": "admin | user | guest" }
+  ```
+- **响应**:
+  - 成功: `200 OK` - 返回更新后的用户信息
+  - 失败: `403 Forbidden` - 无权限或尝试修改自己角色
+
+---
+
 ## 文章模块 (Article)
 
 ### 1. 获取文章列表

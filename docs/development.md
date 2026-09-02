@@ -13,6 +13,7 @@
 - 前端测试: `cd web && npm run test`
 - 后端测试: `cd backend && uv run pytest`
 - 类型检查: `cd web && npx tsc -b`
+- 提升用户为管理员: `cd backend && uv run python -m app.scripts.promote_user <user_name> admin`
 
 ## 注意事项
 

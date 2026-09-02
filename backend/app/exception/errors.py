@@ -294,3 +294,27 @@ class FolderNameInvalidException(BusinessException):
             message: str = FOLDER_NAME_INVALID_EXCEPTION_MESSAGE
     ):
         super().__init__(code=code, message=message, detail=f"invalid folder name:{folder_name}")
+
+
+class PermissionDeniedException(BusinessException):
+    """缺少系统级权限（RBAC）"""
+
+    def __init__(
+            self,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = PERMISSION_DENIED_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+
+
+class InvalidPaginationParamsException(BusinessException):
+    """分页参数非法"""
+
+    def __init__(
+            self,
+            code: int = status.HTTP_400_BAD_REQUEST,
+            message: str = INVALID_PAGINATION_PARAMETERS_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)

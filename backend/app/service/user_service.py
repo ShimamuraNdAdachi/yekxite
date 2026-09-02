@@ -1,8 +1,12 @@
-from sqlmodel import Session, select
+from collections.abc import Sequence
 
-from app.entity.persistent.user import User
+from sqlmodel import Session, select, func
+
+from app.entity.persistent.user import User, Role
 from app.service.common_service import GenericService
 from app.db.decorators import transactional
+from app.constant.value.page import MAX_PAGE_SIZE
+from app.exception.errors import UserNotFoundException, InvalidPaginationParamsException
 
 
 class UserService(GenericService[User]):
@@ -39,4 +43,24 @@ class UserService(GenericService[User]):
     def update_user_password_hash(self, user_id: int, password_hash: str) -> User | None:
         user = self.get_user_by_id(user_id)
         user.hashed_password = password_hash
+        return user
+
+    def list_users(self, page: int = 1, page_size: int = 10) -> Sequence[User]:
+        if page < 1:
+            raise InvalidPaginationParamsException(detail=f"page must be >= 1, got {page}")
+        if page_size < 1 or page_size > MAX_PAGE_SIZE:
+            raise InvalidPaginationParamsException(
+                detail=f"page_size must be in [1, {MAX_PAGE_SIZE}], got {page_size}"
+            )
+        offset = (page - 1) * page_size
+        statement = select(User).offset(offset).limit(page_size)
+        rows = self.session.exec(statement).all()
+        return rows
+
+    @transactional()
+    def update_user_role(self, user_id: int, role: Role) -> User:
+        user = self.get_user_by_id(user_id)
+        if user is None:
+            raise UserNotFoundException()
+        user.role = role
         return user

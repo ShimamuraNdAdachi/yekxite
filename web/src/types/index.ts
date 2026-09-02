@@ -67,6 +67,21 @@ export interface UserPublic {
   updated_at?: string
 }
 
+/** 管理端用户列表项（backend/app/schema/response/user_admin_show.py） */
+export interface UserAdminItem {
+  id: string // encrypted ID
+  user_name?: string
+  nick_name?: string
+  email?: string
+  role: UserRole
+  created_at: string
+}
+
+/** 修改用户角色请求（backend/app/schema/request/role_update.py） */
+export interface RoleUpdate {
+  role: UserRole
+}
+
 // ========== Article ==========
 export interface ArticleCreate {
   title: string

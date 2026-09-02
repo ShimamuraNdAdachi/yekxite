@@ -11,11 +11,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import { authApi } from '../api/auth'
 
-// 导航项定义：auth: true 表示需要登录后才显示
-const navItems = [
+// 导航项定义：auth 表示需要登录；adminOnly 表示仅 admin 可见
+type NavItem = { to: string; label: string; auth?: boolean; adminOnly?: boolean }
+const navItems: NavItem[] = [
   { to: '/', label: 'Home' },
   { to: '/my-articles', label: 'My Articles', auth: true },
   { to: '/drive', label: 'Drive', auth: true },
+  { to: '/admin/users', label: 'Admin', auth: true, adminOnly: true },
 ]
 
 export default function Navbar() {
@@ -45,6 +47,8 @@ export default function Navbar() {
           {navItems.map((item) => {
             // 需要登录的导航项在未登录时隐藏
             if (item.auth && !isAuthenticated) return null
+            // 仅 admin 可见的导航项在非 admin 时隐藏
+            if (item.adminOnly && user?.role !== 'admin') return null
             const isActive = location.pathname === item.to
             return (
               <Link

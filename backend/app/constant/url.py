@@ -45,3 +45,7 @@ OSS_URL: Final[str] = "oss"
 OSS_REQUEST_VERSION: Final[str] = "aliyun_v4_request"
 
 CALLBACK_URL: Final[str] = "callback"
+
+ADMIN_URL: Final[str] = "admin"
+ADMIN_USER_LIST_URL: Final[str] = "users"
+ADMIN_USER_ROLE_URL: Final[str] = "role"

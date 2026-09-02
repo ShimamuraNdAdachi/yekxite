@@ -11,6 +11,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import RequireRole from './components/RequireRole'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
@@ -19,6 +20,7 @@ import ArticleEditorPage from './pages/ArticleEditorPage'
 import MyArticlesPage from './pages/MyArticlesPage'
 import DrivePage from './pages/DrivePage'
 import ProfilePage from './pages/ProfilePage'
+import AdminUsersPage from './pages/AdminUsersPage'
 import NotFoundPage from './pages/NotFoundPage'
 
 export default function App() {
@@ -80,6 +82,14 @@ export default function App() {
               <ProtectedRoute>
                 <ProfilePage />
               </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/users"
+            element={
+              <RequireRole role="admin">
+                <AdminUsersPage />
+              </RequireRole>
             }
           />
 

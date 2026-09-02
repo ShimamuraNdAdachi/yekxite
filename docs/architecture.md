@@ -32,3 +32,15 @@ web/src/
   utils/file.ts                     # 文件工具（MD5 计算、OSS 直传）
   types/index.ts                    # 全局类型定义
 ```
+
+## 权限模型 (RBAC)
+
+系统级权限采用「固定角色 + 代码硬编码权限集」，与资源级 ACL（文件/文章所有权）分离。
+
+- **角色**：`User.role`（`enum`：`ADMIN` / `USER` / `GUEST`），注册默认 `USER`。
+- **权限码**：`enum/permission.py` 定义 `Permission(StrEnum)`（当前仅 `USER_MANAGE`），`ROLE_PERMISSIONS` 映射角色 → 权限集合。
+- **强制校验**：`api/deps.py` 的 `require_permission(permission)` 依赖工厂，路由用 `Depends(require_permission(...))` 注入；角色不足抛 `PermissionDeniedException`（403）。
+- **admin 接口**：`api/routes/admin.py`（`GET /admin/users`、`POST /admin/users/{id}/role`），管理员可查看用户、修改角色，禁止修改自己角色。
+- **首个 admin**：`backend/app/scripts/promote_user.py`，运行 `cd backend && uv run python -m app.scripts.promote_user <user_name> admin`。
+- **资源级 ACL**（不变）：文件夹 `Folder.user_id`、文件 `DriveFileShare`（owner/editor/viewer）、文章 `ArticleUserLink`。
+- 前端：`RequireRole` 组件做角色路由守卫，`Navbar` 按角色显示 Admin 入口，`AdminUsersPage` 提供用户管理界面。

@@ -63,3 +63,7 @@ FILE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE: Final[str] = "permission denied"
 FOLDER_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE: Final[str] = "permission denied"
 
 CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE: Final[str] = "invalid upload callback params"
+
+PERMISSION_DENIED_EXCEPTION_MESSAGE: Final[str] = "permission denied"
+
+INVALID_PAGINATION_PARAMETERS_EXCEPTION_MESSAGE: Final[str] = "invalid pagination parameters"
