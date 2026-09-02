@@ -35,8 +35,7 @@ class TokenService(BaseService):
         self.repo.save(token, token_detail)
 
     def get_token(self, token: str) -> TokenDetails | None:
-        """根据令牌获取存储的实例（自动过滤过期令牌）"""
-        # 先清理过期令牌
+        """根据令牌获取存储的实例"""
         return self.repo.get(token)
 
     def revoke_token(self, token: str):
