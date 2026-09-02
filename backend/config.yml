@@ -18,16 +18,13 @@ local_storage:
     user_max_upload_sessions: 100
 
   chunk:
-    shard_files_temp_dir: ./chunks_temp
     default_chunk_size: 5242880                # 5MB
     default_max_file_size: 53687091200         # 50GB
     default_max_chunks: 10000
 
 
 cleanup:
-  temp_shard_files_clean_up_time: 3600
   expired_tokens_clean_up_time: 10
-  expired_upload_sessions_clean_up_time: 10
 
 
 oss:

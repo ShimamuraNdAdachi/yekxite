@@ -25,7 +25,6 @@ class UploadConfig(BaseModel):
 
 
 class ChunkConfig(BaseModel):
-    shard_files_temp_dir: str
     default_chunk_size: int
     default_max_file_size: int
     default_max_chunks: int
@@ -38,9 +37,7 @@ class LocalStorageConfig(BaseModel):
 
 
 class CleanupConfig(BaseModel):
-    temp_shard_files_clean_up_time: int
     expired_tokens_clean_up_time: int
-    expired_upload_sessions_clean_up_time: int
 
 
 class OssConfig(BaseModel):

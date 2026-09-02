@@ -14,10 +14,10 @@ class TestObjectKeyBuilder:
         assert len(parts[3]) == 32  # uuid4 hex
 
     def test_parse_roundtrip(self):
-        key = ObjectKeyBuilder.build(user_id=3, scene=UploadScene.FILE)
+        key = ObjectKeyBuilder.build(user_id=3, scene=UploadScene.DRIVE_FILE)
         user_id, scene, token = ObjectKeyBuilder.parse(key)
         assert user_id == "3"
-        assert scene == "file"
+        assert scene == "drive_file"
         assert len(token) == 32
 
     @pytest.mark.parametrize("key", ["user/1/drive_file", "x/1/drive_file/abc", "user/1/drive_file/abc/extra"])

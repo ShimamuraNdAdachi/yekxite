@@ -8,7 +8,6 @@ from enum import StrEnum
 
 class UploadScene(StrEnum):
     DRIVE_FILE = "drive_file"
-    FILE = "file"
 
 
 class DownloadScene(StrEnum):
