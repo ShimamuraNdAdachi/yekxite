@@ -4,22 +4,6 @@ from typing import Any
 from app.constant.message.exceptions import *
 
 
-# (
-#     BUSINESS_EXCEPTION_MESSAGE,
-#     USER_NOT_FOUND_EXCEPTION_MESSAGE,
-#     USER_EXCEPTION_MESSAGE,
-#     AUTH_EXCEPTION_MESSAGE,
-#     TOKEN_EXPIRED_EXCEPTION_MESSAGE,
-#     TOKEN_INVALID_EXCEPTION_MESSAGE,
-#     TOKEN_EXCEPTION_MESSAGE,
-#     AUTHENTICATE_EXCEPTION_MESSAGE,
-#     USER_ALREADY_EXISTS_EXCEPTION_MESSAGE,
-#     ARTICLE_EXCEPTION_MESSAGE,
-#     ARTICLE_NOT_BELONGS_TO_USER_EXCEPTION_MESSAGE,
-#     ARTICLE_DELETE_FAILED_MESSAGE,
-#     ARTICLE_DELETE_FAILED_DETAIL
-# )
-
 class ApplicationError(Exception):
     pass
 
@@ -225,19 +209,6 @@ class FileStorageException(InternalException):
                  message: str = INTERNAL_SERVER_ERROR_MESSAGE):
         super().__init__(code=code, message=message, detail=detail)
 
-
-# class MergeFileFailed(FileException):
-#     def __init__(
-#             self,
-#             file_path: str,
-#             file_hash: str,
-#             detail: Any,
-#             code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
-#             message: str = INTERNAL_SERVER_ERROR_MESSAGE
-#     ):
-#         super().__init__(code=code, message=message, detail=detail)
-#         self.file_path = file_path
-#         self.file_hash = file_hash
 
 class FileSizeInvalidException(FileUploadException):
     def __init__(

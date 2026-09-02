@@ -83,7 +83,7 @@ class TokenService(BaseService):
         return len(self.get_user_access_tokens_details(user_id))
 
     def create_token_pairs_and_store(self, user: User) -> TokenData:
-        subject = asdict(TokenObject(user))
+        subject = asdict(TokenObject.from_user(user))
 
         access_token_expiry = timedelta(seconds=DEFAULT_ACCESS_TOKEN_EXPIRY)
         refresh_token_expiry = timedelta(seconds=DEFAULT_REFRESH_TOKEN_EXPIRY)

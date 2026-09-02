@@ -5,11 +5,10 @@ from app.entity.persistent.user import User
 
 @dataclass
 class TokenObject:
-    user_name: str
-    email: str
-    user_id: int
+    user_name: str | None
+    email: str | None
+    user_id: int | None
 
-    def __init__(self, user: User):
-        self.user_name = user.user_name
-        self.email = user.email
-        self.user_id = user.id
+    @classmethod
+    def from_user(cls, user: User) -> "TokenObject":
+        return cls(user_name=user.user_name, email=user.email, user_id=user.id)

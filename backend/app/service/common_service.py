@@ -15,7 +15,6 @@ class SessionService(BaseService):
 
 
 EntityType = TypeVar("EntityType")
-CreateSchemaType = TypeVar("CreateSchemaType")
 
 
 class GenericService(SessionService, Generic[EntityType]):
@@ -24,11 +23,9 @@ class GenericService(SessionService, Generic[EntityType]):
             *,
             session: Session,
             entity_class: type[EntityType],
-            # create_schema_class: type[CreateSchemaType] = None
     ):
         super().__init__(session=session)
         self.entity_class = entity_class
-        # self.create_schema_class = create_schema_class  # 可选
 
     @handle_db_error()
     def create(self, obj_in: EntityType | Any) -> EntityType | None:
@@ -63,7 +60,6 @@ class GenericService(SessionService, Generic[EntityType]):
 
     @handle_db_error()
     def update_by_id(self, entity_id: int, entity_in: EntityType) -> EntityType | None:
-        # entity_type = self.entity_class
         entity = self.get_by_id(entity_id)
         if entity is None:
             return None

@@ -43,15 +43,6 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         })
 
     def get_drive_file_with_file_by_folder_id(self, folder_id: int) -> list[DriveFileWithFile]:
-        # statement1 = select(DriveFile).where((DriveFile.folder_id == folder_id) & (DriveFile.is_deleted == False))
-        # drive_files = self.session.exec(statement1).all()
-        # drive_resources = []
-        # for drive_file in drive_files:
-        #     statement2 = select(FileEntity).where(FileEntity.id == drive_file.file_id)
-        #     file = self.session.exec(statement2).first()
-        #     if file is not None:
-        #         drive_resources.append(DriveFileWithFile.model_validate({"drive": drive_file, "file": file}))
-        # return drive_resources
         return [
             DriveFileWithFile.model_validate({
                 "drive": drive_file,

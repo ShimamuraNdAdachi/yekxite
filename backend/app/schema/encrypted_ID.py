@@ -12,8 +12,6 @@ class EncryptedID:
     ) -> core_schema.CoreSchema:
         # 验证逻辑：输入 -> 原始int（内部存储）
         def validate(v: Any) -> int:
-            # if isinstance(v, int):
-            #     return v  # 直接保留原始int（内部调用/测试用）
             if isinstance(v, str):
                 result = decode_id(v)
                 if result is None:

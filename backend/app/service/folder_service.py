@@ -11,39 +11,10 @@ from app.exception.errors import FolderNotBelongsToUserException
 from app.constant.message.file import ROOT_FOLDER_NAME
 from app.exception.errors import FolderNameInvalidException
 
-DBFolderInstance = Folder | Sequence[Folder] | None
-
 
 class FolderService(SoftDeleteService[Folder]):
     def __init__(self, session: Session):
         super().__init__(session=session, entity_class=Folder)
-
-    def get_folder_path_name_list(self, folder_id: int) -> list[str]:
-        path_list = []
-        parent_id = folder_id
-        while parent_id is not None:
-            folder = self.session.exec(
-                select(Folder).where(parent_id == Folder.id)
-            ).first()
-            path_list.append(folder.name)
-            parent_id = folder.parent_id
-        return path_list[::-1]
-
-    def get_folder_path_id_list(self, folder_id: int) -> list[int]:
-        path_list_rev = []
-        parent_id = folder_id
-        while parent_id is not None:
-            folder = self.session.exec(
-                select(Folder).where(parent_id == Folder.id)
-            ).first()
-            path_list_rev.append(folder.id)
-            parent_id = folder.parent_id
-        return path_list_rev[::-1]
-
-    def get_folder_path_id_list_by_secret_id(self, folder_id: str) -> list[int | None]:
-        if folder_id == ROOT_FOLDER_NAME:
-            return []
-        return self.get_folder_path_id_list(decode_id_or_raise(folder_id))
 
     def get_folder_path_breadcrumbs(self, folder_id: int) -> list[tuple]:
         items_rev = []
@@ -79,17 +50,6 @@ class FolderService(SoftDeleteService[Folder]):
         decoded_folder_id = decode_id_or_raise(folder_id)
         self.validate_ownership(user_id=user_id, folder_id=decoded_folder_id)
         return self.soft_delete(entity_id=decoded_folder_id)
-
-    @transactional()
-    def delete_user_folder(self, user_id: int, folder_id: str) -> bool:
-        decoded_folder_id = decode_id_or_raise(folder_id)
-        self.validate_ownership(user_id=user_id, folder_id=decoded_folder_id)
-        return self.delete_by_id(decoded_folder_id)
-
-    def get_all_child_folder(self, folder_id: int) -> Sequence[Folder]:
-        statement = select(Folder).where(folder_id == Folder.parent_id)
-        folders = self.session.exec(statement).all()
-        return folders
 
     def get_child_folder(self, folder_id: int) -> Sequence[Folder]:
         statement = select(Folder).where((folder_id == Folder.parent_id) & (Folder.is_deleted == False))

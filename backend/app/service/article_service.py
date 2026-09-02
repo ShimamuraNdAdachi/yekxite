@@ -202,7 +202,3 @@ class ArticleService(SoftDeleteService[Article]):
             limit=page_size,
             offset=offset
         ), total
-
-
-if __name__ == "__main__":
-    pass
