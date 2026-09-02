@@ -16,7 +16,7 @@
   ```json
   {
     "user_name": "string (1-15字符，字母开头，可包含字母、数字、下划线)",
-    "password": "string (6-20字符)",
+    "password": "string (3-20字符)",
     "nick_name": "string (可选，最大255字符)",
     "email": "string (可选，邮箱格式)"
   }

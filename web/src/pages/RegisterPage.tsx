@@ -9,6 +9,19 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { authApi } from '../api/auth'
 
+const PASSWORD_MIN_LENGTH = 3
+const PASSWORD_MAX_LENGTH = 20
+
+// 密码强度检测：仅用于提示，不做强制校验
+function isWeakPassword(pw: string): boolean {
+  const hasLower = /[a-z]/.test(pw)
+  const hasUpper = /[A-Z]/.test(pw)
+  const hasDigit = /\d/.test(pw)
+  const hasSymbol = /[^a-zA-Z0-9]/.test(pw)
+  const classes = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length
+  return classes < 2
+}
+
 export default function RegisterPage() {
   const [userName, setUserName] = useState('')
   const [password, setPassword] = useState('')
@@ -21,8 +34,8 @@ export default function RegisterPage() {
   // 提交注册表单
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (password.length < 3) {
-      setError('密码长度至少 3 位')
+    if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
+      setError(`密码长度需在 ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} 位之间`)
       return
     }
     setError('')
@@ -89,6 +102,9 @@ export default function RegisterPage() {
             placeholder="6-20 characters"
             required
           />
+          {password.length > 0 && isWeakPassword(password) && (
+            <p className="text-amber-600 text-xs mt-1">密码强度较弱，建议使用字母、数字和符号组合</p>
+          )}
         </div>
 
         {/* 昵称（可选） */}
