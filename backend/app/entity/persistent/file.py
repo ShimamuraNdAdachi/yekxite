@@ -1,15 +1,6 @@
 from sqlmodel import SQLModel, Field
-from sqlalchemy.types import LargeBinary
 from datetime import datetime
-from enum import StrEnum
-
-
-class StorageType(StrEnum):
-    LOCAL = "local"
-    DATABASE = "database"
-    OSS = "oss"
-    WEB = "web"
-    WEBDAV = "webdav"
+from app.enum.storage_type import StorageType
 
 
 class FileEntity(SQLModel, table=True):
@@ -23,8 +14,3 @@ class FileEntity(SQLModel, table=True):
     hash: str | None
     created_at: datetime
     updated_at: datetime | None = Field(default=None)
-
-
-class FileBlob(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    file_data: bytes = Field(sa_type=LargeBinary)  # BLOB 二进制

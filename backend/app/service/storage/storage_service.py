@@ -1,6 +1,6 @@
 from sqlmodel import Session
 
-from app.entity.persistent.file import StorageType
+from app.enum.storage_type import StorageType
 from app.schema.response.download_url import DownloadURL
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.base import StorageBackend

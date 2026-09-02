@@ -2,7 +2,8 @@ from collections.abc import Sequence
 
 from sqlmodel import Session, select, func
 
-from app.entity.persistent.user import User, Role
+from app.entity.persistent.user import User
+from app.enum.role import Role
 from app.service.common_service import GenericService
 from app.db.decorators import transactional
 from app.constant.value.page import MAX_PAGE_SIZE

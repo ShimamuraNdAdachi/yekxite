@@ -3,7 +3,7 @@ import sys
 from sqlmodel import Session
 
 from app.db.database import get_db_engine
-from app.entity.persistent.user import Role
+from app.enum.role import Role
 from app.service.user_service import UserService
 
 

@@ -8,7 +8,7 @@ from alibabacloud_sts20150401 import models as sts_20150401_models
 import alibabacloud_oss_v2 as oss
 
 from app.core.config import Config
-from app.entity.persistent.file import StorageType
+from app.enum.storage_type import StorageType
 from app.utils.storage.oss.oss_sign import encode_oss_callback, hmacsha256
 from app.constant.value.oss import X_OSS_SIGNATURE_VERSION
 from app.constant.url import OSS_URL, CALLBACK_URL, API_URL, V1_URL, OSS_REQUEST_VERSION

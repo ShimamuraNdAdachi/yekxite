@@ -8,7 +8,8 @@ from app.constant.url import (
     ADMIN_USER_LIST_URL,
     ADMIN_USER_ROLE_URL,
 )
-from app.entity.persistent.user import User, Role
+from app.entity.persistent.user import User
+from app.enum.role import Role
 from app.enum.permission import Permission, ROLE_PERMISSIONS
 from app.utils.id import encode_id
 from test.utils import register_and_login

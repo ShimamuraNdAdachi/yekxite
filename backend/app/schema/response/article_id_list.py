@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from pydantic import RootModel
 
-from app.entity.persistent.connection import ArticleUserLink
+from app.entity.persistent.article_user_link import ArticleUserLink
 from app.utils.id import encode_id
 
 

@@ -2,7 +2,8 @@ from pydantic import BaseModel, Field, EmailStr
 from datetime import datetime
 from typing import Any
 
-from app.entity.persistent.user import Role, User
+from app.entity.persistent.user import User
+from app.enum.role import Role
 
 
 class UserResponse(BaseModel):

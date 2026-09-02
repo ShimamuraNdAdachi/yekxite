@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from app.entity.persistent.user import Role
+from app.enum.role import Role
 
 
 class RoleUpdate(BaseModel):

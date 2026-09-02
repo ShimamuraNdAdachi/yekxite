@@ -1,7 +1,7 @@
 from sqlmodel import Session, select
 
 from app.service.common_service import GenericService
-from app.entity.persistent.connection import ArticleUserLink
+from app.entity.persistent.article_user_link import ArticleUserLink
 from app.db.decorators import handle_db_error
 
 

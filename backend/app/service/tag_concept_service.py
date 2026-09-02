@@ -1,7 +1,7 @@
 from sqlmodel import Session
 
 from app.service.common_service import GenericService
-from app.entity.persistent.tag import TagConcept
+from app.entity.persistent.tag_concept import TagConcept
 
 
 class TagConceptService(GenericService[TagConcept]):

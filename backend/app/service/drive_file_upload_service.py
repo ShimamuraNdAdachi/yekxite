@@ -7,7 +7,8 @@ from app.constant.message.exceptions import CALLBACK_PARAM_INVALID_EXCEPTION_MES
 from app.core.config import Config
 from app.db.decorators import transactional
 from app.entity.persistent.drive_file import DriveFile
-from app.entity.persistent.file import FileEntity, StorageType
+from app.entity.persistent.file import FileEntity
+from app.enum.storage_type import StorageType
 from app.entity.persistent.upload_task import UploadTask
 from app.enum.storage_scene import UploadScene
 from app.enum.upload_task_status import UploadTaskStatus

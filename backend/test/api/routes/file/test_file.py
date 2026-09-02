@@ -12,7 +12,8 @@ from app.constant.url import (
     DELETE_FILE_URL,
     GET_DOWNLOAD_URL,
 )
-from app.entity.persistent.file import FileEntity, StorageType
+from app.entity.persistent.file import FileEntity
+from app.enum.storage_type import StorageType
 from app.entity.persistent.drive_file import DriveFile
 from app.entity.persistent.drive_file_share import DriveFileShare
 from app.entity.persistent.user import User

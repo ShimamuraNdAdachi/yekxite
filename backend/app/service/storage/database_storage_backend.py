@@ -1,6 +1,6 @@
 from sqlmodel import Session
 
-from app.entity.persistent.file import StorageType
+from app.enum.storage_type import StorageType
 from app.service.file_blob_service import FileBlobService
 from app.service.storage.base import StorageBackend
 

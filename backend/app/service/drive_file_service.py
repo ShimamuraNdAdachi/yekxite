@@ -6,7 +6,8 @@ from app.service.folder_service import FolderService
 from app.service.drive_file_share_service import DriveFileShareService
 from app.service.storage.storage_service import StorageService
 from app.entity.persistent.drive_file import DriveFile
-from app.entity.persistent.file import FileEntity, StorageType
+from app.entity.persistent.file import FileEntity
+from app.enum.storage_type import StorageType
 from app.constant.message.file import ROOT_FOLDER_NAME
 from app.db.decorators import transactional
 from app.utils.id import decode_id_or_raise

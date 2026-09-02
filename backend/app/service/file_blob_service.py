@@ -1,7 +1,7 @@
 from sqlmodel import Session
 
 from app.service.common_service import GenericService
-from app.entity.persistent.file import FileBlob
+from app.entity.persistent.file_blob import FileBlob
 from app.db.decorators import handle_db_error
 
 

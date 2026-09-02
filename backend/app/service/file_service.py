@@ -2,7 +2,8 @@ from sqlmodel import select, Session
 from datetime import datetime
 
 from app.service.common_service import GenericService
-from app.entity.persistent.file import FileEntity, StorageType
+from app.entity.persistent.file import FileEntity
+from app.enum.storage_type import StorageType
 
 
 class FileService(GenericService[FileEntity]):

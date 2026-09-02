@@ -1,17 +1,10 @@
 from datetime import datetime
-from enum import StrEnum
 from pydantic import EmailStr
 from sqlmodel import SQLModel, Field
 
 from app.schema.request.user_create import UserCreate
 from app.utils.auth import get_password_hash
-
-
-class Role(StrEnum):
-    """用户角色枚举"""
-    ADMIN = "admin"  # 管理员
-    USER = "user"  # 普通用户
-    GUEST = "guest"  # 游客
+from app.enum.role import Role
 
 
 class User(SQLModel, table=True):

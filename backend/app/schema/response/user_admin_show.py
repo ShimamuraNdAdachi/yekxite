@@ -2,7 +2,8 @@ from datetime import datetime
 
 from pydantic import EmailStr, BaseModel, ConfigDict, Field
 
-from app.entity.persistent.user import User, Role
+from app.entity.persistent.user import User
+from app.enum.role import Role
 from app.schema.encrypted_ID import SecretID
 from app.utils.id import encode_id
 

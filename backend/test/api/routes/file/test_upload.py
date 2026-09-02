@@ -13,7 +13,8 @@ from app.constant.url import (
 )
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.storage_service import StorageService
-from app.entity.persistent.file import FileEntity, StorageType
+from app.entity.persistent.file import FileEntity
+from app.enum.storage_type import StorageType
 from test.utils import register_and_login
 
 UPLOAD_BASE = f"/{API_URL}/{V1_URL}/{DRIVE_URL}/{FILE_URL}/{FILE_UPLOAD_URL}"
