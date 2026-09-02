@@ -1,4 +1,5 @@
 import logging
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -18,7 +19,7 @@ _MAX_BYTES = 10 * 1024 * 1024
 _BACKUP_COUNT = 5
 
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(filename)s:%(lineno)d | %(message)s"
-_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+_DATE_FORMAT = "%Y-%m-%d %H:%M:%SZ"
 
 
 def _resolve_level() -> int:
@@ -50,6 +51,7 @@ def get_logger(logger_name: str, log_file: str, level: int = _DEFAULT_LEVEL) -> 
     logger.handlers.clear()
 
     formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+    formatter.converter = time.gmtime  # asctime 输出 UTC，与 DB 存储的 UTC 时间戳保持一致
 
     file_handler = RotatingFileHandler(
         LOGS_DIR / log_file,
