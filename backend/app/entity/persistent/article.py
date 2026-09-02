@@ -29,6 +29,7 @@ class Article(SQLModel, table=True):
     @classmethod
     def from_article_update(cls, article_update: ArticleUpdate, updated_at: datetime):
         return cls(
-            **article_update.model_dump(),
+            id=article_update.id,
+            **article_update.model_dump(exclude={"id"}),
             updated_at=updated_at
         )
