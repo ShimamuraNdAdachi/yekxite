@@ -91,7 +91,7 @@ class TokenService(BaseService):
         access_token = create_access_token(subject=subject, expiry=access_token_expiry)
         refresh_token = create_refresh_token(subject=subject, expiry=refresh_token_expiry)
 
-        if self.get_user_login_count(user.id) > USER_MAX_LOGIN_LIMIT:
+        if self.get_user_login_count(user.id) >= USER_MAX_LOGIN_LIMIT:
             earliest_access_token = self.get_user_earliest_access_token(user.id)
             security_logger.warning(f"login limit exceeded, revoking earliest access token for user_id={user.id}")
             self.revoke_token(earliest_access_token.key)
