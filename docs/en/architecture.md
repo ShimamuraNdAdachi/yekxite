@@ -1,0 +1,46 @@
+# Architecture & Directory Structure
+
+## Project Overview
+
+A full-stack file management system (drive + articles). Files are uploaded via OSS direct upload (STS temporary credentials) with instant-upload deduplication, plus an article management module.
+
+## Tech Stack
+
+- **Backend**: FastAPI + SQLModel, Python 3.14+, entry point `backend/main.py`
+- **Frontend**: React 19 + TypeScript + Vite + TailwindCSS v4, entry point `web/src/main.tsx`
+- **Database**: PostgreSQL (production) / SQLite (development), connection string in `DATABASE_URL` in `.env`
+- **Auth**: JWT (access + refresh token)
+- **Package management**: backend uses uv, frontend uses npm
+
+## Directory Structure
+
+```
+backend/app/
+  api/routes/drive/file/upload.py   # upload routes (config / task)
+  api/routes/drive/file/file.py     # file data / delete / download URL
+  api/routes/drive/folder/folder.py # folder management
+  api/routes/article.py             # article endpoints (list/create/show/public-show, etc.)
+  service/drive_file_upload_service.py  # upload orchestration (register task → direct-upload signature → callback persistence)
+  service/upload_callback_service.py    # OSS callback dispatch
+  service/upload_task_service.py        # upload session state machine
+  service/storage/                  # storage facade (OSS / database backend)
+  entity/persistent/upload_task.py  # upload session (persisted, 2-hour expiry)
+  core/config.py                    # global config (5MB chunks, 50GB max file, reads config.yml/.env)
+web/src/
+  pages/DrivePage.tsx               # drive main page (upload logic lives here)
+  api/file.ts                       # upload API wrapper
+  utils/file.ts                     # file utilities (MD5 calculation, OSS direct upload)
+  types/index.ts                    # global type definitions
+```
+
+## Permission Model (RBAC)
+
+System-level permissions use a "fixed roles + hard-coded permission set" model, separate from resource-level ACL (file/article ownership).
+
+- **Roles**: `User.role` (`enum`: `ADMIN` / `USER` / `GUEST`), default `USER` on registration.
+- **Permission codes**: `enum/permission.py` defines `Permission(StrEnum)` (currently only `USER_MANAGE`); `ROLE_PERMISSIONS` maps roles → permission sets.
+- **Enforcement**: the `require_permission(permission)` dependency factory in `api/deps.py`, injected into routes via `Depends(require_permission(...))`; insufficient role raises `PermissionDeniedException` (403).
+- **Admin endpoints**: `api/routes/admin.py` (`GET /admin/users`, `POST /admin/users/{id}/role`); admins can view users and modify roles, but cannot modify their own role.
+- **First admin**: `backend/app/scripts/promote_user.py`, run `cd backend && uv run python -m app.scripts.promote_user <user_name> admin`.
+- **Resource-level ACL** (unchanged): folder `Folder.user_id`, file `DriveFileShare` (owner/editor/viewer), article `ArticleUserLink`.
+- **Frontend**: the `RequireRole` component guards role-based routes, `Navbar` shows the Admin entry by role, and `AdminUsersPage` provides the user management UI.

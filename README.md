@@ -54,7 +54,16 @@ npm run dev
 
 ## 文档
 
-- [架构与目录结构](docs/architecture.md)
-- [上传流程（OSS 直传）](docs/upload-flow.md)
-- [开发指南](docs/development.md)
-- [API 文档](docs/api.md)
+中文：
+
+- [架构与目录结构](docs/zh/architecture.md)
+- [上传流程（OSS 直传）](docs/zh/upload-flow.md)
+- [开发指南](docs/zh/development.md)
+- [API 文档](docs/zh/api.md)
+
+English:
+
+- [Architecture & Directory Structure](docs/en/architecture.md)
+- [Upload Flow (OSS Direct Upload)](docs/en/upload-flow.md)
+- [Development Guide](docs/en/development.md)
+- [API Reference](docs/en/api.md)
