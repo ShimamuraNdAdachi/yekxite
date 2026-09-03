@@ -109,7 +109,6 @@ class Configuration(BaseSettings):
     ROLE_ARN_FOR_OSS_UPLOAD: str
     OSS_REGION: str
     OSS_BUCKET: str
-    OSS_UPLOAD_DIR: str
     OSS_CALLBACK_URL: str
 
     app: AppConfig
