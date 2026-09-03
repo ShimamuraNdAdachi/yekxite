@@ -8,7 +8,6 @@ from app.schema.response.folder_show_collection import FolderShowCollection
 from app.schema.breadcrumb_item import BreadcrumbItem
 from app.entity.persistent.folder import Folder
 from app.schema.drive_file_with_file import DriveFileWithFile
-from app.utils.id import encode_id
 
 
 class DirectoryItemShow(BaseModel):
@@ -26,7 +25,7 @@ class DirectoryItemShow(BaseModel):
             breadcrumbs: list[tuple] | None = None
     ):
         new_breadcrumbs = [
-            BreadcrumbItem(id=encode_id(item[0]), name=item[1])
+            BreadcrumbItem(id=item[0], name=item[1])
             for item in breadcrumbs
         ] if breadcrumbs else []
         return cls(

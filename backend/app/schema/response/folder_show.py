@@ -2,7 +2,6 @@ from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 
 from app.schema.encrypted_ID import SecretID
-from app.utils.id import encode_id
 from app.entity.persistent.folder import Folder
 
 
@@ -18,8 +17,8 @@ class FolderShow(BaseModel):
     @classmethod
     def from_folder(cls, folder: Folder):
         return cls(
-            id=encode_id(folder.id),
-            parent_id=encode_id(folder.parent_id) if folder.parent_id is not None else None,
+            id=folder.id,
+            parent_id=folder.parent_id,
             name=folder.name,
             created_at=folder.created_at,
             updated_at=folder.updated_at

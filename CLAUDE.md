@@ -28,7 +28,7 @@
   - 原始数据用 `ResultResponse(status_code=..., data=...)`
   - Pydantic 模型用 `ResultResponse.from_pydantic_object(status_code=..., data=...)`
 - 路由处理函数用 keyword-only 参数 `*,`；注入 `session: SessionDep`、`current_user: CurrentUser`（定义在 `api/deps.py`）
-- ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；service 内用 `decode_id_or_raise(encrypted_id)` 把加密串解成 int 再查库
+- ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；在 API 边界自动加解密——路径/查询参数、请求体字段标注 `SecretID` 即自动解密为 `int`，响应字段标注 `SecretID` 由序列化器自动加密；service 全程只收 `int`（根目录哨兵 `ROOT_FOLDER_NAME` 在 route 转换为 `None`）
 - service 构造器收 `session`；写操作加 `@transactional()`（自动 commit/rollback + refresh，见 `db/decorators.py`）；可继承 `SoftDeleteService[Entity]` 获得 create/soft_delete/update_by_id/get_by_id
 - 异常：`exception/errors.py` 自定义层级（`ApplicationError` → `BusinessException`/`InternalException` → 领域异常，带 code/message/detail）；消息在 `constant/message/exceptions.py`；经 `exception/register.py` 注册全局处理
 - 配置：`core/config.py` 的 `Configuration(BaseSettings)`；敏感项读 `backend/.env`（DATABASE_URL、JWT_SECRET_KEY、ID_SECRET_SALT、OSS_*），非敏感读 `backend/config.yml`（`YamlConfigSettingsSource`），嵌套分隔符 `__`；访问如 `Config.local_storage.upload.default_file_upload_session_expiry`

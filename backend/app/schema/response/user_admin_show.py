@@ -5,7 +5,6 @@ from pydantic import EmailStr, BaseModel, ConfigDict, Field
 from app.entity.persistent.user import User
 from app.enum.role import Role
 from app.schema.encrypted_ID import SecretID
-from app.utils.id import encode_id
 
 
 class UserAdminShow(BaseModel):
@@ -21,7 +20,7 @@ class UserAdminShow(BaseModel):
     @classmethod
     def from_user(cls, user: User):
         return cls(
-            id=encode_id(user.id),
+            id=user.id,
             user_name=user.user_name,
             nick_name=user.nick_name,
             email=user.email,

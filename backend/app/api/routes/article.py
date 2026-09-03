@@ -11,6 +11,7 @@ from app.schema.response.article_id_list import ArticleIDList
 from app.schema.response.article_private_collection import ArticlePrivateCollection
 from app.schema.response.article_public_collection import ArticlePublicCollection
 from app.schema.page import Page
+from app.schema.encrypted_ID import SecretID
 from app.api.deps import CurrentUser, SessionDep
 from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 from app.constant.message.utils import DELETE_SUCCESS_MESSAGE
@@ -58,7 +59,7 @@ def create_article(
 
 
 @router.post(f"/{ARTICLE_DELETE_URL}")
-def delete_article(*, session: SessionDep, current_user: CurrentUser, article_id: str):
+def delete_article(*, session: SessionDep, current_user: CurrentUser, article_id: SecretID):
     return ResultResponse.result(
         message=DELETE_SUCCESS_MESSAGE,
         success=ArticleService(session=session).mark_user_article_as_deleted(
@@ -80,7 +81,7 @@ def modify_article(*, session: SessionDep, current_user: CurrentUser, article_in
 
 
 @router.get(f"/{ARTICLE_GET_URL}")
-def get_article(*, session: SessionDep, current_user: CurrentUser, article_id: str):
+def get_article(*, session: SessionDep, current_user: CurrentUser, article_id: SecretID):
     article = ArticleService(session).get_user_article_by_id(article_id=article_id, user_id=current_user.id)
     return ResultResponse.from_pydantic_object(
         status_code=status.HTTP_200_OK,
@@ -89,7 +90,7 @@ def get_article(*, session: SessionDep, current_user: CurrentUser, article_id: s
 
 
 @router.get(f"/{ARTICLE_PUBLIC_SHOW_URL}")
-def get_public_article(*, session: SessionDep, article_id: str):
+def get_public_article(*, session: SessionDep, article_id: SecretID):
     article = ArticleService(session).get_public_article_by_id(article_id)
     return ResultResponse.ok(
         data=ArticlePublic.from_article_entity(article) if article else None

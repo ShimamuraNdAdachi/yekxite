@@ -8,9 +8,7 @@ from app.service.storage.storage_service import StorageService
 from app.entity.persistent.drive_file import DriveFile
 from app.entity.persistent.file import FileEntity
 from app.enum.storage_type import StorageType
-from app.constant.message.file import ROOT_FOLDER_NAME
 from app.db.decorators import transactional
-from app.utils.id import decode_id_or_raise
 from app.schema.drive_file_with_file import DriveFileWithFile
 from app.schema.response.download_url import DownloadURL
 
@@ -20,19 +18,17 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         super().__init__(session=session, entity_class=DriveFile)
 
     @transactional()
-    def mark_user_file_as_deleted(self, user_id: int, file_id: str) -> bool:
-        decoded_drive_file_id = decode_id_or_raise(file_id)
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=decoded_drive_file_id)
-        return self.soft_delete(entity_id=decoded_drive_file_id)
+    def mark_user_file_as_deleted(self, user_id: int, file_id: int) -> bool:
+        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        return self.soft_delete(entity_id=file_id)
 
     def get_drive_file_by_id(self, file_id: int) -> DriveFile | None:
         statement = select(DriveFile).where(file_id == DriveFile.id)
         return self.session.exec(statement).first()
 
-    def get_user_drive_file_with_file_by_secret_id(self, user_id: int, file_id: str) -> DriveFileWithFile | None:
-        decoded_drive_file_id = decode_id_or_raise(file_id)
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=decoded_drive_file_id)
-        drive_file = self.get_drive_file_by_id(decoded_drive_file_id)
+    def get_user_drive_file_with_file_by_id(self, user_id: int, file_id: int) -> DriveFileWithFile | None:
+        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        drive_file = self.get_drive_file_by_id(file_id)
         if drive_file is None:
             return None
         file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()
@@ -62,16 +58,15 @@ class DriveFileService(SoftDeleteService[DriveFile]):
             ).first() is not None
         ]
 
-    def get_user_drive_file_with_file_by_folder_secret_id(
+    def get_user_drive_file_with_file_by_folder(
             self,
             user_id: int,
-            folder_id: str
+            folder_id: int | None
     ) -> list[DriveFileWithFile]:
-        if folder_id == ROOT_FOLDER_NAME:
+        if folder_id is None:
             return self.get_user_root_drive_file_with_file(user_id=user_id)
-        decoded_folder_id = decode_id_or_raise(folder_id)
-        FolderService(self.session).validate_ownership(user_id=user_id, folder_id=decoded_folder_id)
-        return self.get_drive_file_with_file_by_folder_id(decoded_folder_id)
+        FolderService(self.session).validate_ownership(user_id=user_id, folder_id=folder_id)
+        return self.get_drive_file_with_file_by_folder_id(folder_id)
 
     def get_user_root_drive_file_with_file(self, user_id: int) -> list[DriveFileWithFile]:
         drive_file_shares = DriveFileShareService(self.session).get_user_file_shares(user_id)
@@ -97,10 +92,9 @@ class DriveFileService(SoftDeleteService[DriveFile]):
                 )
         return drive_resources
 
-    def get_user_file_download_url(self, user_id: int, file_id: str) -> DownloadURL | None:
-        decoded_drive_file_id = decode_id_or_raise(file_id)
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=decoded_drive_file_id)
-        drive_file = self.get_drive_file_by_id(decoded_drive_file_id)
+    def get_user_file_download_url(self, user_id: int, file_id: int) -> DownloadURL | None:
+        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        drive_file = self.get_drive_file_by_id(file_id)
         if drive_file is None:
             return None
         file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()

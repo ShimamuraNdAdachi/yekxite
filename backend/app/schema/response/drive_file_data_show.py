@@ -3,7 +3,6 @@ from datetime import datetime
 
 from app.schema.encrypted_ID import SecretID
 from app.schema.drive_file_with_file import DriveFileWithFile
-from app.utils.id import encode_id
 
 
 class DriveFileDataShow(BaseModel):
@@ -23,12 +22,12 @@ class DriveFileDataShow(BaseModel):
         drive = drive_resource.drive
         file = drive_resource.file
         return cls(
-            id=encode_id(drive.id),
+            id=drive.id,
             file_name=file.original_name,
             file_hash=file.hash,
             file_size=file.size,
             file_info=file.info,
-            folder_id=encode_id(drive.folder_id) if drive.folder_id is not None else None,
+            folder_id=drive.folder_id,
             created_at=drive.created_at,
             updated_at=drive.updated_at
         )

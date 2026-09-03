@@ -4,7 +4,6 @@ from pydantic import BaseModel, ConfigDict
 
 from app.entity.persistent.article import Article
 from app.schema.encrypted_ID import SecretID
-from app.utils.id import encode_id
 
 
 class ArticlePrivate(BaseModel):
@@ -19,7 +18,7 @@ class ArticlePrivate(BaseModel):
     @classmethod
     def from_article_entity(cls, article: Article):
         return cls(
-            id=encode_id(article.id),
+            id=article.id,
             title=article.title,
             content=article.content,
             created_at=article.created_at,
@@ -29,7 +28,7 @@ class ArticlePrivate(BaseModel):
     @classmethod
     def from_tuple(cls, article_tuple: tuple[int, str, str | None, datetime, datetime | None]):
         return cls(
-            id=encode_id(article_tuple[0]),
+            id=article_tuple[0],
             title=article_tuple[1],
             content=article_tuple[2],
             created_at=article_tuple[3],

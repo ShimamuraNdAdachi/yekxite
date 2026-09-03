@@ -6,12 +6,12 @@ from app.api.deps import SessionDep, require_permission
 from app.entity.persistent.user import User
 from app.enum.permission import Permission
 from app.schema.page import Page
+from app.schema.encrypted_ID import SecretID
 from app.schema.request.role_update import RoleUpdate
 from app.schema.response.result_response import ResultResponse
 from app.schema.response.user_admin_show import UserAdminShow
 from app.service.user_service import UserService
 from app.exception.errors import PermissionDeniedException
-from app.utils.id import decode_id_or_raise
 from app.constant.url import ADMIN_URL, ADMIN_USER_LIST_URL, ADMIN_USER_ROLE_URL
 
 router = APIRouter(prefix=f"/{ADMIN_URL}", tags=["admin"])
@@ -41,11 +41,10 @@ def update_user_role(
         *,
         session: SessionDep,
         current_user: AdminUserDep,
-        user_id: str,
+        user_id: SecretID,
         role_update: RoleUpdate
 ):
-    decoded_user_id = decode_id_or_raise(user_id)
-    if decoded_user_id == current_user.id:
+    if user_id == current_user.id:
         raise PermissionDeniedException()
-    user = UserService(session).update_user_role(decoded_user_id, role_update.role)
+    user = UserService(session).update_user_role(user_id, role_update.role)
     return ResultResponse.ok(data=UserAdminShow.from_user(user))

@@ -12,7 +12,6 @@ from app.service.article_user_link_service import ArticleUserLinkService
 from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 from app.db.decorators import transactional
 from app.exception.errors import ArticleNotBelongsToUserException, ArticleDeleteFailedException
-from app.utils.id import decode_id_or_raise
 
 
 class ArticleService(SoftDeleteService[Article]):
@@ -74,10 +73,9 @@ class ArticleService(SoftDeleteService[Article]):
         offset = (page - 1) * page_size
         return self.get_visible(actual_length, limit=page_size, offset=offset), total
 
-    def get_public_article_by_id(self, article_id: str) -> Article | None:
-        decoded_article_id = decode_id_or_raise(article_id)
+    def get_public_article_by_id(self, article_id: int) -> Article | None:
         statement = select(Article).where(
-            (Article.id == decoded_article_id)
+            (Article.id == article_id)
             & (Article.is_visible == 1)
             & (Article.is_deleted == False)
         )
@@ -95,22 +93,20 @@ class ArticleService(SoftDeleteService[Article]):
         return article
 
     @transactional()
-    def delete_user_article(self, *, user_id: int, article_id: str) -> bool:
-        decoded_article_id = decode_id_or_raise(article_id)
-        self.validate_ownership(article_id=decoded_article_id, user_id=user_id)
+    def delete_user_article(self, *, user_id: int, article_id: int) -> bool:
+        self.validate_ownership(article_id=article_id, user_id=user_id)
 
         result = ArticleUserLinkService(session=self.session).delete_by_article_id(
-            article_id=decoded_article_id) and self.delete_by_id(decoded_article_id)
+            article_id=article_id) and self.delete_by_id(article_id)
 
         if not result:
             raise ArticleDeleteFailedException
         return True
 
     @transactional()
-    def mark_user_article_as_deleted(self, user_id: int, article_id: str) -> bool:
-        decoded_article_id = decode_id_or_raise(article_id)
-        self.validate_ownership(article_id=decoded_article_id, user_id=user_id)
-        return self.soft_delete(decoded_article_id)
+    def mark_user_article_as_deleted(self, user_id: int, article_id: int) -> bool:
+        self.validate_ownership(article_id=article_id, user_id=user_id)
+        return self.soft_delete(article_id)
 
     @transactional()
     def update_article_by_user(self, *, user_id: int, article_in: ArticleUpdate) -> Article:
@@ -123,10 +119,9 @@ class ArticleService(SoftDeleteService[Article]):
             )
         )
 
-    def get_user_article_by_id(self, user_id: int, article_id: str) -> Article | None:
-        decoded_article_id = decode_id_or_raise(article_id)
-        self.validate_ownership(article_id=decoded_article_id, user_id=user_id)
-        return self.get_by_id(entity_id=decoded_article_id)
+    def get_user_article_by_id(self, user_id: int, article_id: int) -> Article | None:
+        self.validate_ownership(article_id=article_id, user_id=user_id)
+        return self.get_by_id(entity_id=article_id)
 
     def validate_ownership(self, article_id: int, user_id: int) -> NoReturn | None:
         if not ArticleUserLinkService(self.session).is_article_belongs_to_user(user_id=user_id,
