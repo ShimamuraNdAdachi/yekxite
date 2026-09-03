@@ -19,6 +19,8 @@ _MAX_BYTES = 10 * 1024 * 1024
 _BACKUP_COUNT = 5
 
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(filename)s:%(lineno)d | %(message)s"
+# SQLAlchemy echo 日志：文件名/行号指向 sqlalchemy 内部实现，对业务无意义，故省略
+_SQLA_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%SZ"
 
 
@@ -72,6 +74,22 @@ def get_logger(logger_name: str, log_file: str, level: int = _DEFAULT_LEVEL) -> 
     return logger
 
 
+def configure_sqlalchemy_logging() -> None:
+    """统一 SQLAlchemy echo 日志为 UTC，避免其默认处理器使用本地时间与业务日志混用。"""
+    formatter = logging.Formatter(_SQLA_FORMAT, datefmt=_DATE_FORMAT)
+    formatter.converter = time.gmtime
+
+    handler = logging.StreamHandler()
+    handler.setFormatter(formatter)
+
+    # echo 的 SQL 日志统一走 sqlalchemy.engine.Engine logger（Connection 的 _log_info 也转发到此）。
+    # 提前注册处理器后，SQLAlchemy 的 _add_default_handler 检测到已有 handler 便不会再添加本地时间处理器。
+    engine_logger = logging.getLogger("sqlalchemy.engine.Engine")
+    engine_logger.handlers.clear()
+    engine_logger.propagate = False
+    engine_logger.addHandler(handler)
+
+
 # ====================== 实例化多个独立 logger ======================
 # 接口模块 logger
 api_logger = get_logger("api_logger", "api.log")
@@ -83,3 +101,6 @@ app_logger = get_logger("app_logger", "app.log")
 security_logger = get_logger("security_logger", "security.log")
 # 用户 logger
 user_logger = get_logger("user_logger", "user.log")
+
+# SQLAlchemy logger（需在 create_engine 之前完成，避免其注册本地时间默认处理器）
+configure_sqlalchemy_logging()
