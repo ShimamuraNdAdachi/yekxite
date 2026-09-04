@@ -6,6 +6,7 @@ from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.base import StorageBackend
 from app.service.storage.database_storage_backend import DatabaseStorageBackend
 from app.service.storage.oss.oss_service import OssService
+from app.utils.storage.uri import parse_storage_uri
 
 
 class StorageService:
@@ -70,13 +71,13 @@ class StorageService:
     @classmethod
     def get_download_url_for_uri(cls, uri: str) -> DownloadURL:
         """根据存储 uri（OSS 格式为 {bucket}/{object_key}）生成下载链接，bucket 以数据库 uri 为准"""
-        source, object_key = uri.split("/", 1) if "/" in uri else ("", uri)
+        source, object_key = parse_storage_uri(uri)
         return cls.get_download_url(object_key, source=source)
 
     @classmethod
     def read_object_range_for_uri(cls, uri: str, offset: int, length: int) -> bytes:
         """根据存储 uri 读取指定字节区间（秒传持有证明抽样校验用）"""
-        source, object_key = uri.split("/", 1) if "/" in uri else ("", uri)
+        source, object_key = parse_storage_uri(uri)
         return cls.get_backend(StorageType.OSS).read_object_range(
             object_key=object_key,
             source=source,
