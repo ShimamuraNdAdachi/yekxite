@@ -31,6 +31,28 @@ export async function computeFileMd5(file: Blob): Promise<string> {
 }
 
 /**
+ * 计算秒传持有证明哈希：sha256(challenge_token + file[offset, offset+length))。
+ * 服务端在签发挑战时已从 OSS 读取同一区间并预计算，此处需与之一致。
+ */
+export async function computeProofHash(
+  challengeToken: string,
+  file: Blob,
+  offset: number,
+  length: number,
+): Promise<string> {
+  const slice = await file.slice(offset, offset + length).arrayBuffer()
+  const tokenBytes = new TextEncoder().encode(challengeToken)
+  const combined = new Uint8Array(tokenBytes.length + slice.byteLength)
+  combined.set(tokenBytes, 0)
+  combined.set(new Uint8Array(slice), tokenBytes.length)
+
+  const digest = await crypto.subtle.digest('SHA-256', combined)
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+/**
  * 构造 OSS PostObject 直传的 multipart 表单。
  * key 必须放在 file 之前，file 必须是最后一个字段（OSS 硬性要求）。
  */

@@ -18,7 +18,7 @@ import { useParams, Link } from 'react-router-dom'
 import { folderApi } from '../api/folder'
 import { fileApi } from '../api/file'
 import { useAuthStore } from '../store/authStore'
-import { computeFileMd5, formatSize, OssUploadError, uploadToOss } from '../utils/file'
+import { computeFileMd5, computeProofHash, formatSize, OssUploadError, uploadToOss } from '../utils/file'
 import type { BreadcrumbItem, DirectoryContent, FolderShow, FileDataShow } from '../types'
 
 export default function DrivePage() {
@@ -105,7 +105,7 @@ export default function DrivePage() {
       // 1. 计算文件级 MD5（后端用于秒传去重与存储）
       const fileHash = await computeFileMd5(file)
 
-      // 2. 注册上传任务，获取 OSS 直传签名；若内容已存在则秒传命中
+      // 2. 注册上传任务，获取 OSS 直传签名；若内容已存在则返回持有证明挑战
       const taskRes = await fileApi.createUploadTask({
         file_hash: fileHash,
         file_size: file.size,
@@ -113,8 +113,19 @@ export default function DrivePage() {
         parent_folder_id: currentFolder || undefined,
       })
 
-      if (taskRes.data?.instant) {
-        // 秒传：后端已直接绑定，无需上传
+      // 秒传命中：读取本地文件同一区间算持有证明，证明拥有内容后才能复用已存在的 OSS 对象
+      const challenge = taskRes.data?.challenge
+      if (challenge) {
+        const proofHash = await computeProofHash(
+          challenge.challenge_token,
+          file,
+          challenge.offset,
+          challenge.length,
+        )
+        await fileApi.createUploadProof({
+          challenge_token: challenge.challenge_token,
+          proof_hash: proofHash,
+        })
         fetchItems()
         return
       }

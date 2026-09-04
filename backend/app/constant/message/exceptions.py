@@ -50,6 +50,10 @@ CHUNK_FILE_HASH_MISMATCH_EXCEPTION_MESSAGE: Final[str] = "chunk corrupted"
 
 FILE_UPLOAD_NOT_COMPLETE_EXCEPTION_MESSAGE: Final[str] = "upload incomplete"
 
+FILE_UPLOAD_PROOF_FAILED_EXCEPTION_MESSAGE: Final[str] = "instant upload verification failed"
+
+FILE_UPLOAD_RATE_LIMIT_EXCEPTION_MESSAGE: Final[str] = "too many instant upload requests"
+
 FILE_SIZE_INVALID_EXCEPTION_MESSAGE: Final[str] = "file size invalid!"
 
 FILE_NAME_INVALID_EXCEPTION_MESSAGE: Final[str] = "file name invalid!"

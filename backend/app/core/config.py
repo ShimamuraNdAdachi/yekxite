@@ -22,6 +22,13 @@ class AuthConfig(BaseModel):
 class UploadConfig(BaseModel):
     default_file_upload_session_expiry: int
     user_max_upload_sessions: int
+    # 秒传持有证明：抽样读取的块大小、挑战过期时间
+    instant_upload_proof_block_size: int
+    instant_upload_proof_expiry: int
+    # 秒传命中限流：窗口内每用户/每哈希最大命中次数（压制哈希 oracle）
+    instant_upload_proof_rate_window: int
+    instant_upload_proof_max_attempts: int
+    instant_upload_proof_max_attempts_per_hash: int
 
 
 class ChunkConfig(BaseModel):

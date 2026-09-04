@@ -244,7 +244,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 ### 2. Create Upload Task
 
 - **Endpoint**: `POST /api/v1/drive/file/upload/task`
-- **Description**: Create a file upload session and obtain an upload ID
+- **Description**: Create a file upload session and obtain an upload ID and direct-upload signature; returns a possession-proof challenge when the content already exists
 - **Auth**: Requires Bearer Token
 - **Request Body**:
   ```json
@@ -252,16 +252,31 @@ This is a FastAPI-based web application that provides user authentication, artic
     "file_hash": "string (file hash)",
     "file_size": "integer (file size in bytes)",
     "file_name": "string (file name)",
-    "chunks_hash": "array (list of chunk hashes)",
-    "file_info": "object (optional, file metadata)",
-    "parent_folder_id": "integer (optional, parent folder ID)"
+    "file_info": "string (optional, file metadata)",
+    "parent_folder_id": "string (optional, parent folder encrypted ID)"
   }
   ```
 - **Response**:
-  - Success: `200 OK` - returns `upload_id`
-  - If the file already exists: returns an instant-upload success message
+  - No matching content: `200 OK` - `data` is `{ "upload_id": ..., "signature": {...} }`
+  - Matching content: `200 OK` - `data` is `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
 
-### 3. Upload File Chunk
+### 3. Submit Instant-upload Proof
+
+- **Endpoint**: `POST /api/v1/drive/file/upload/proof`
+- **Description**: Submit a possession proof to reuse the existing OSS object and complete instant upload
+- **Auth**: Requires Bearer Token
+- **Request Body**:
+  ```json
+  {
+    "challenge_token": "string (challenge token)",
+    "proof_hash": "string (hex of sha256(challenge_token || local file range bytes))"
+  }
+  ```
+- **Response**:
+  - Success: `200 OK` - `data` is `{ "instant": true }`
+  - Failure: `403 Forbidden` - possession proof verification failed
+
+### 4. Upload File Chunk
 
 - **Endpoint**: `POST /api/v1/drive/file/upload/chunk`
 - **Description**: Upload a single file chunk
@@ -273,7 +288,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Response**:
   - Success: `200 OK` - chunk upload success message
 
-### 4. Upload Single File
+### 5. Upload Single File
 
 - **Endpoint**: `POST /api/v1/drive/file/upload/single`
 - **Description**: Upload a single complete file (small files)
@@ -284,7 +299,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Response**:
   - Success: `200 OK` - file upload success message
 
-### 5. Complete Multipart Upload
+### 6. Complete Multipart Upload
 
 - **Endpoint**: `POST /api/v1/drive/file/upload/complete`
 - **Description**: Merge all chunks into a complete file

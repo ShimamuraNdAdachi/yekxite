@@ -196,3 +196,21 @@ class OssService(DirectUploadBackend):
             bucket=bucket,
             key=object_key
         )
+
+    def read_object_range(
+            self,
+            object_key: str,
+            source: str | None,
+            offset: int,
+            length: int,
+    ) -> bytes:
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        target_bucket = source or bucket
+        result = client.get_object(oss.GetObjectRequest(
+            bucket=target_bucket,
+            key=object_key,
+            range_header=f"bytes={offset}-{offset + length - 1}",
+        ))
+        return result.body.read()

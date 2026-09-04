@@ -3,13 +3,18 @@
 ## 流程
 
 1. GET `/upload/config` → 获取 chunk_size / max_file_size 等配置
-2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + parent_folder_id），返回 upload_id + OSS 直传签名（signature）；若 file_hash 已存在则秒传直接绑定返回 `instant`
-3. 客户端凭签名直传 OSS（文件字节不经过后端）
-4. OSS 回调 POST `/callback` → 校验后落地 FileEntity + DriveFile + DriveFileShare（owner）
+2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + parent_folder_id）：
+   - 未命中已有内容 → 返回 `upload_id` + OSS 直传签名（`signature`）
+   - 命中已有内容（哈希 + size 均匹配）→ 返回持有证明挑战（`challenge`）
+3. 命中挑战时（秒传）：客户端读本地文件 `[offset, offset+length)` 区间，计算 `sha256(challenge_token || 区间字节)`，POST `/upload/proof` 提交；校验通过后复用已有 OSS 对象完成绑定（跳过上传）
+4. 未命中时：客户端凭签名直传 OSS（文件字节不经过后端）
+5. OSS 回调 POST `/callback` → 校验后落地 FileEntity + DriveFile + DriveFileShare（owner）
 
 ## 关键约定
 
 - 秒传去重基于文件级 `file_hash`（前端 `spark-md5` 计算，后端仅用于去重与存储，不重新计算内容哈希）
+- **秒传命中不再直接绑定**：服务端签发「持有证明」挑战，从 OSS 随机抽样一个字节区间预计算 `sha256(challenge_token || 区间字节)`，客户端必须证明自己真正持有该内容才能复用已有对象，防止仅凭哈希越权读取他人文件（IDOR）
+- 抽样块大小 / 挑战过期 / 限流参数见 `Config.local_storage.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
 - 上传会话（`UploadTask`）持久化到数据库，默认 2 小时过期（`Config.local_storage.upload.default_file_upload_session_expiry`）
 - 分片大小默认 5MB（`Config.local_storage.chunk.default_chunk_size`）、最大文件 50GB（`default_max_file_size`）

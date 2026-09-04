@@ -57,3 +57,14 @@ class DirectUploadBackend(StorageBackend):
     @abstractmethod
     def get_download_url(self, object_key: str, source: str | None = None) -> DownloadURL:
         ...
+
+    @abstractmethod
+    def read_object_range(
+            self,
+            object_key: str,
+            source: str | None,
+            offset: int,
+            length: int,
+    ) -> bytes:
+        """读取对象指定字节区间（秒传持有证明抽样校验用）"""
+        ...

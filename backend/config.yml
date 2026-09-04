@@ -16,6 +16,11 @@ local_storage:
   upload:
     default_file_upload_session_expiry: 7200   # seconds
     user_max_upload_sessions: 100
+    instant_upload_proof_block_size: 1048576   # 秒传持有证明抽样块大小（1MB）
+    instant_upload_proof_expiry: 300           # 持有证明挑战过期时间（秒）
+    instant_upload_proof_rate_window: 60       # 秒传命中限流窗口（秒）
+    instant_upload_proof_max_attempts: 10      # 窗口内每用户最多秒传命中次数
+    instant_upload_proof_max_attempts_per_hash: 50  # 窗口内同一哈希最多命中次数
 
   chunk:
     default_chunk_size: 5242880                # 5MB

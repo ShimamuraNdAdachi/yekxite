@@ -223,7 +223,7 @@
 
 ### 2. 创建上传任务
 - **接口**: `POST /api/v1/drive/file/upload/task`
-- **描述**: 创建文件上传会话，获取上传ID
+- **描述**: 创建文件上传会话，返回上传ID与直传签名；命中已有内容时返回持有证明挑战
 - **认证**: 需要 Bearer Token
 - **请求参数**:
   ```json
@@ -231,16 +231,30 @@
     "file_hash": "string (文件哈希)",
     "file_size": "integer (文件大小，字节)",
     "file_name": "string (文件名)",
-    "chunks_hash": "array (分片哈希列表)",
-    "file_info": "object (可选，文件元信息)",
-    "parent_folder_id": "integer (可选，父文件夹ID)"
+    "file_info": "string (可选，文件元信息)",
+    "parent_folder_id": "string (可选，父文件夹加密ID)"
   }
   ```
 - **响应**:
-  - 成功: `200 OK` - 返回 upload_id
-  - 如果文件已存在: 返回上传成功消息
+  - 未命中已有内容: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": {...} }`
+  - 命中已有内容: `200 OK` - `data` 为 `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
 
-### 3. 上传分片文件
+### 3. 提交秒传持有证明
+- **接口**: `POST /api/v1/drive/file/upload/proof`
+- **描述**: 提交持有证明，通过后复用已有 OSS 对象完成秒传绑定
+- **认证**: 需要 Bearer Token
+- **请求参数**:
+  ```json
+  {
+    "challenge_token": "string (挑战令牌)",
+    "proof_hash": "string (sha256(challenge_token || 本地文件区间字节) 的 hex)"
+  }
+  ```
+- **响应**:
+  - 成功: `200 OK` - `data` 为 `{ "instant": true }`
+  - 失败: `403 Forbidden` - 持有证明校验失败
+
+### 4. 上传分片文件
 - **接口**: `POST /api/v1/drive/file/upload/chunk`
 - **描述**: 上传单个文件分片
 - **认证**: 需要 Bearer Token
@@ -251,7 +265,7 @@
 - **响应**:
   - 成功: `200 OK` - 分片上传成功消息
 
-### 4. 上传单个文件
+### 5. 上传单个文件
 - **接口**: `POST /api/v1/drive/file/upload/single`
 - **描述**: 上传单个完整文件（小文件）
 - **认证**: 需要 Bearer Token
@@ -261,7 +275,7 @@
 - **响应**:
   - 成功: `200 OK` - 文件上传成功消息
 
-### 5. 合并分片文件
+### 6. 合并分片文件
 - **接口**: `POST /api/v1/drive/file/upload/complete`
 - **描述**: 合并所有分片为完整文件
 - **认证**: 需要 Bearer Token

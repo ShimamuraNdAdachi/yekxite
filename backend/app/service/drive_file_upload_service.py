@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request, status
@@ -6,6 +8,7 @@ from sqlmodel import Session
 from app.constant.message.exceptions import CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE
 from app.core.config import Config
 from app.db.decorators import transactional
+from app.entity.non_persistent.possession_proof import PossessionProof
 from app.entity.persistent.drive_file import DriveFile
 from app.entity.persistent.file import FileEntity
 from app.enum.storage_type import StorageType
@@ -16,8 +19,13 @@ from app.exception.errors import (
     BusinessException,
     FileNameInvalidException,
     FileSizeInvalidException,
+    FileUploadProofFailedException,
+    FileUploadRateLimitException,
     FileUploadSessionExpiredException,
 )
+from app.repository.possession_proof_store import possession_proof_repository
+from app.repository.rate_limiter import instant_upload_hash_limiter, instant_upload_user_limiter
+from app.schema.response.possession_challenge import PossessionChallenge
 from app.schema.response.upload_signature import UploadSignature
 from app.service.common_service import GenericService
 from app.service.drive_file_service import DriveFileService
@@ -26,7 +34,7 @@ from app.service.file_service import FileService
 from app.service.folder_service import FolderService
 from app.service.storage.storage_service import StorageService
 from app.service.upload_task_service import UploadTaskService
-from app.core.logger import user_logger
+from app.core.logger import security_logger, user_logger
 from app.utils.callback import parse_callback_form
 from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
@@ -34,6 +42,8 @@ from app.utils.storage.object_key import ObjectKeyBuilder
 
 MAX_FILE_SIZE = Config.local_storage.chunk.default_max_file_size
 DEFAULT_FILE_UPLOAD_SESSION_EXPIRY = Config.local_storage.upload.default_file_upload_session_expiry
+INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.local_storage.upload.instant_upload_proof_block_size
+INSTANT_UPLOAD_PROOF_EXPIRY = Config.local_storage.upload.instant_upload_proof_expiry
 
 
 class DriveFileUploadService(GenericService[DriveFile]):
@@ -51,7 +61,7 @@ class DriveFileUploadService(GenericService[DriveFile]):
             file_name: str,
             file_info: str | None,
             parent_folder_id: int | None,
-    ) -> tuple[UploadTask | None, UploadSignature | None]:
+    ) -> tuple[UploadTask | None, UploadSignature | None, PossessionChallenge | None]:
         if not is_valid_filename(file_name):
             raise FileNameInvalidException(file_name)
 
@@ -62,18 +72,32 @@ class DriveFileUploadService(GenericService[DriveFile]):
         if parent_folder_id is not None:
             FolderService(self.session).validate_ownership(folder_id=parent_folder_id, user_id=user_id)
 
-        # 秒传去重：相同内容已存在则直接绑定，跳过 OSS 上传
+        # 秒传去重：内容已存在时不再直接绑定，而是签发「持有证明」挑战，通过后才复用 OSS 对象
         exists_file = FileService(self.session).get_file_by_hash(file_hash)
         if exists_file is not None:
-            user_logger.info(f"instant upload hit (dedup): user_id={user_id}, file_hash={file_hash}, file_name={file_name}")
-            self.bind_existing_file(
-                exists_file=exists_file,
-                user_id=user_id,
-                file_name=file_name,
-                file_info=file_info,
-                parent_folder_id=parent_folder_id,
-            )
-            return None, None
+            # 严格 size 匹配：哈希与大小必须同时命中才走秒传，否则视为探测，回退普通上传（不回显是否存在）
+            if exists_file.size != file_size or exists_file.storage_type != StorageType.OSS or exists_file.uri is None:
+                security_logger.warning(
+                    f"instant upload dedup mismatch: user_id={user_id}, file_hash={file_hash}, "
+                    f"claimed_size={file_size}, actual_size={exists_file.size}, storage_type={exists_file.storage_type}"
+                )
+            else:
+                if not instant_upload_user_limiter.allow(f"user:{user_id}"):
+                    security_logger.warning(f"instant upload rate limited (user): user_id={user_id}, file_hash={file_hash}")
+                    raise FileUploadRateLimitException()
+                if not instant_upload_hash_limiter.allow(f"hash:{file_hash}"):
+                    security_logger.warning(f"instant upload rate limited (hash): user_id={user_id}, file_hash={file_hash}")
+                    raise FileUploadRateLimitException()
+
+                user_logger.info(f"instant upload hit (dedup): user_id={user_id}, file_hash={file_hash}, file_name={file_name}")
+                challenge = self._issue_possession_challenge(
+                    exists_file=exists_file,
+                    user_id=user_id,
+                    file_name=file_name,
+                    file_info=file_info,
+                    parent_folder_id=parent_folder_id,
+                )
+                return None, None, challenge
 
         object_key = ObjectKeyBuilder.build(user_id=user_id, scene=UploadScene.DRIVE_FILE)
         signature = StorageService.create_upload_signature(object_key)
@@ -94,7 +118,7 @@ class DriveFileUploadService(GenericService[DriveFile]):
 
         user_logger.info(f"upload task registered: user_id={user_id}, file_name={file_name}, "
                          f"object_key={object_key}, size={file_size}")
-        return task, signature
+        return task, signature, None
 
     @transactional()
     def create_task(self, task: UploadTask) -> UploadTask:
@@ -129,6 +153,80 @@ class DriveFileUploadService(GenericService[DriveFile]):
             user_id=user_id,
         )
         return drive_file
+
+    def _issue_possession_challenge(
+            self,
+            *,
+            exists_file: FileEntity,
+            user_id: int,
+            file_name: str,
+            file_info: str | None,
+            parent_folder_id: int | None,
+    ) -> PossessionChallenge:
+        """为秒传命中签发持有证明挑战：随机抽一个字节区间，服务端读 OSS 该区间并预计算期望哈希。"""
+        size = exists_file.size
+        length = min(INSTANT_UPLOAD_PROOF_BLOCK_SIZE, size)
+        offset = secrets.randbelow(size - length + 1)
+        range_bytes = StorageService.read_object_range_for_uri(exists_file.uri, offset, length)
+
+        challenge_token = secrets.token_hex(32)
+        expected_hash = hashlib.sha256(challenge_token.encode("utf-8") + range_bytes).hexdigest()
+
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=INSTANT_UPLOAD_PROOF_EXPIRY)
+        possession_proof_repository.save(challenge_token, PossessionProof(
+            user_id=user_id,
+            file_hash=exists_file.hash,
+            file_name=file_name,
+            file_info=file_info,
+            parent_folder_id=parent_folder_id,
+            expected_hash=expected_hash,
+            expires_at=expires_at,
+        ))
+
+        return PossessionChallenge(
+            challenge_token=challenge_token,
+            offset=offset,
+            length=length,
+            algorithm="sha256",
+            expires_at=expires_at,
+        )
+
+    def complete_instant_upload(
+            self,
+            *,
+            user_id: int,
+            challenge_token: str,
+            proof_hash: str,
+    ) -> DriveFile:
+        """校验秒传持有证明，通过后复用已有 OSS 对象完成绑定。"""
+        proof = possession_proof_repository.get(challenge_token)
+        if proof is None or proof.is_expired() or proof.user_id != user_id:
+            security_logger.warning(
+                f"instant upload proof invalid token: user_id={user_id}, challenge_token={challenge_token}"
+            )
+            raise FileUploadProofFailedException(user_id=user_id)
+
+        # 单次有效：无论后续成败都立即作废，防重放
+        possession_proof_repository.delete(challenge_token)
+
+        if not secrets.compare_digest(proof.expected_hash, proof_hash):
+            security_logger.warning(
+                f"instant upload proof mismatch: user_id={user_id}, file_hash={proof.file_hash}"
+            )
+            raise FileUploadProofFailedException(user_id=user_id)
+
+        exists_file = FileService(self.session).get_file_by_hash(proof.file_hash)
+        if exists_file is None:
+            raise FileUploadProofFailedException(user_id=user_id)
+
+        user_logger.info(f"instant upload verified: user_id={user_id}, file_hash={proof.file_hash}, file_name={proof.file_name}")
+        return self.bind_existing_file(
+            exists_file=exists_file,
+            user_id=user_id,
+            file_name=proof.file_name,
+            file_info=proof.file_info,
+            parent_folder_id=proof.parent_folder_id,
+        )
 
     async def handle_callback(self, request: Request) -> None:
         await StorageService.verify_callback(request)

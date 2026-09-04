@@ -143,11 +143,20 @@ export interface UploadSignature {
   form_data: Record<string, string>
 }
 
-/** 创建上传任务响应：秒传返回 { instant: true }，否则返回 { upload_id, signature } */
+/** 秒传持有证明挑战（backend/app/schema/response/possession_challenge.py） */
+export interface PossessionChallenge {
+  challenge_token: string
+  offset: number
+  length: number
+  algorithm: 'sha256'
+  expires_at: string
+}
+
+/** 创建上传任务响应：命中已有内容返回 { challenge }，否则返回 { upload_id, signature } */
 export interface UploadTaskResult {
   upload_id?: string
   signature?: UploadSignature
-  instant?: boolean
+  challenge?: PossessionChallenge
 }
 
 /** 文件元数据（backend/app/schema/response/drive_file_show.py） */

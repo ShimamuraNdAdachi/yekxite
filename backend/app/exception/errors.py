@@ -190,6 +190,29 @@ class FileUploadNotCompleteException(FileUploadException):
         super().__init__(code=code, message=message, detail=detail)
 
 
+class FileUploadProofFailedException(FileUploadException):
+    """秒传持有证明校验失败：说明有人仅凭哈希猜内容，需记录攻击者账号等信息"""
+
+    def __init__(
+            self,
+            user_id: int,
+            code: int = status.HTTP_403_FORBIDDEN,
+            message: str = FILE_UPLOAD_PROOF_FAILED_EXCEPTION_MESSAGE,
+            detail: Any = None
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.user_id = user_id
+
+
+class FileUploadRateLimitException(FileUploadException):
+    """秒传命中过于频繁，疑似哈希 oracle 探测"""
+
+    def __init__(self, code: int = status.HTTP_429_TOO_MANY_REQUESTS,
+                 message: str = FILE_UPLOAD_RATE_LIMIT_EXCEPTION_MESSAGE,
+                 detail: Any = None):
+        super().__init__(code=code, message=message, detail=detail)
+
+
 class ChunkFileAlreadyUploadedException(FileUploadException):
     def __init__(self, code: int = status.HTTP_409_CONFLICT,
                  message: str = CHUNK_FILE_ALREADY_UPLOADED_EXCEPTION_MESSAGE,
