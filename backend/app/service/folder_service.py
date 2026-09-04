@@ -29,10 +29,11 @@ class FolderService(SoftDeleteService[Folder]):
         return items_rev[::-1]
 
     @transactional()
-    def create_user_folder(self, user_id: int, folder_name: str, folder_parent_id: int) -> Folder:
+    def create_user_folder(self, user_id: int, folder_name: str, folder_parent_id: int | None) -> Folder:
         if not is_valid_dirname(folder_name):
             raise FolderNameInvalidException(folder_name)
-        self.validate_ownership(folder_id=folder_parent_id, user_id=user_id)
+        if folder_parent_id is not None:
+            self.validate_ownership(folder_id=folder_parent_id, user_id=user_id)
         folder = self.create(Folder.model_validate({
             "user_id": user_id,
             "parent_id": folder_parent_id,
