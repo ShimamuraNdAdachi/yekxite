@@ -105,7 +105,7 @@ class OssCallbackVerifier:
         if url in self._public_key_cache:
             pem = self._public_key_cache[url]
         else:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
                 resp = await client.get(url)
 
             if resp.status_code != 200:
