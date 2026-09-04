@@ -1,16 +1,16 @@
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 
-from app.schema.encrypted_ID import SecretID
+from app.schema.encrypted_ID import SecretIDOut
 from app.schema.drive_file_with_file import DriveFileWithFile
 
 
 class DriveFileShow(BaseModel):
-    id: SecretID
+    id: SecretIDOut
     file_name: str
     file_size: int
     file_info: str | None
-    folder_id: SecretID | None
+    folder_id: SecretIDOut | None
     created_at: datetime
     updated_at: datetime | None
 

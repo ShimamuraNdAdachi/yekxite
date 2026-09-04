@@ -1,13 +1,13 @@
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 
-from app.schema.encrypted_ID import SecretID
+from app.schema.encrypted_ID import SecretIDOut
 from app.entity.persistent.folder import Folder
 
 
 class FolderShow(BaseModel):
-    id: SecretID
-    parent_id: SecretID | None
+    id: SecretIDOut
+    parent_id: SecretIDOut | None
     name: str
     created_at: datetime
     updated_at: datetime | None

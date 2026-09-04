@@ -3,11 +3,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from app.entity.persistent.article import Article
-from app.schema.encrypted_ID import SecretID
+from app.schema.encrypted_ID import SecretIDOut
 
 
 class ArticlePublic(BaseModel):
-    id: SecretID
+    id: SecretIDOut
     title: str
     content: str | None
     created_at: datetime

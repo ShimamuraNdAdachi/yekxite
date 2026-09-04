@@ -4,11 +4,11 @@ from pydantic import EmailStr, BaseModel, ConfigDict, Field
 
 from app.entity.persistent.user import User
 from app.enum.role import Role
-from app.schema.encrypted_ID import SecretID
+from app.schema.encrypted_ID import SecretIDOut
 
 
 class UserAdminShow(BaseModel):
-    id: SecretID
+    id: SecretIDOut
     user_name: str | None = Field(default=None)
     nick_name: str | None = Field(default=None)
     email: EmailStr | None = Field(default=None)

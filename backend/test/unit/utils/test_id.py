@@ -2,7 +2,7 @@ import pytest
 from pydantic import BaseModel, validate_call
 
 from app.utils.id import encode_id, decode_id, decode_id_or_raise
-from app.schema.encrypted_ID import SecretID
+from app.schema.encrypted_ID import SecretID, SecretIDOut
 from app.exception.errors import IdInvalidException
 
 
@@ -33,6 +33,11 @@ class _SecretIDModel(BaseModel):
     name: str
 
 
+class _SecretIDOutModel(BaseModel):
+    id: SecretIDOut
+    name: str
+
+
 @validate_call
 def _echo_secret_id(secret_id: SecretID) -> int:
     return secret_id
@@ -45,15 +50,9 @@ class TestSecretIDInModel:
         model = _SecretIDModel(id=encode_id(42), name="x")
         assert model.id == 42
 
-    def test_passes_through_int(self):
-        model = _SecretIDModel(id=42, name="x")
-        assert model.id == 42
-
-    def test_serializes_int_to_encrypted_str(self):
-        model = _SecretIDModel(id=42, name="x")
-        dumped = model.model_dump(mode="json")
-        assert dumped["id"] == encode_id(42)
-        assert isinstance(dumped["id"], str)
+    def test_rejects_raw_int(self):
+        with pytest.raises(IdInvalidException):
+            _SecretIDModel(id=42, name="x")
 
     def test_invalid_str_raises(self):
         with pytest.raises(IdInvalidException):
@@ -66,9 +65,28 @@ class TestSecretIDInFunctionParam:
     def test_decodes_encrypted_str(self):
         assert _echo_secret_id(encode_id(7)) == 7
 
-    def test_passes_through_int(self):
-        assert _echo_secret_id(7) == 7
+    def test_rejects_raw_int(self):
+        with pytest.raises(IdInvalidException):
+            _echo_secret_id(7)
 
     def test_invalid_str_raises(self):
         with pytest.raises(IdInvalidException):
             _echo_secret_id("invalid-id")
+
+
+class TestSecretIDOut:
+    """SecretIDOut 用于响应字段：接受内部 int，序列化为加密字符串"""
+
+    def test_accepts_int(self):
+        model = _SecretIDOutModel(id=42, name="x")
+        assert model.id == 42
+
+    def test_serializes_int_to_encrypted_str(self):
+        model = _SecretIDOutModel(id=42, name="x")
+        dumped = model.model_dump(mode="json")
+        assert dumped["id"] == encode_id(42)
+        assert isinstance(dumped["id"], str)
+
+    def test_rejects_str(self):
+        with pytest.raises(ValueError):
+            _SecretIDOutModel(id=encode_id(42), name="x")

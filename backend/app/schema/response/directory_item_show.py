@@ -29,7 +29,7 @@ class DirectoryItemShow(BaseModel):
             for item in breadcrumbs
         ] if breadcrumbs else []
         return cls(
-            folder_list=FolderShowCollection.convert_by_raw_folder_data(folder_data).model_dump(),
-            file_list=DriveFileDataShowCollection.convert_by_raw_file_data(file_data).model_dump(),
+            folder_list=FolderShowCollection.convert_by_raw_folder_data(folder_data).root,
+            file_list=DriveFileDataShowCollection.convert_by_raw_file_data(file_data).root,
             breadcrumbs=new_breadcrumbs
         )
