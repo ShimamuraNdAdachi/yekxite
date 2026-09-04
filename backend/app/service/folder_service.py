@@ -47,22 +47,22 @@ class FolderService(SoftDeleteService[Folder]):
         self.validate_ownership(user_id=user_id, folder_id=folder_id)
         return self.soft_delete(entity_id=folder_id)
 
-    def get_child_folder(self, folder_id: int) -> Sequence[Folder]:
+    def get_subfolders(self, folder_id: int) -> Sequence[Folder]:
         statement = select(Folder).where((folder_id == Folder.parent_id) & (Folder.is_deleted == False))
         folders = self.session.exec(statement).all()
         return folders
 
-    def get_user_root_folder(self, user_id: int) -> Sequence[Folder]:
+    def get_user_root_folders(self, user_id: int) -> Sequence[Folder]:
         statement = select(Folder).where(
             (user_id == Folder.user_id) & (Folder.parent_id == None) & (Folder.is_deleted == False))
         folders = self.session.exec(statement).all()
         return folders
 
-    def get_user_child_folder(self, user_id: int, folder_id: int | None) -> Sequence[Folder]:
+    def get_user_subfolders(self, user_id: int, folder_id: int | None) -> Sequence[Folder]:
         if folder_id is None:
-            return self.get_user_root_folder(user_id=user_id)
+            return self.get_user_root_folders(user_id=user_id)
         self.validate_ownership(folder_id=folder_id, user_id=user_id)
-        return self.get_child_folder(folder_id)
+        return self.get_subfolders(folder_id)
 
     def check_folder_belongs_to_user(self, folder_id: int, user_id: int) -> bool:
         statement = select(Folder).where((folder_id == Folder.id) & (user_id == Folder.user_id))
