@@ -218,3 +218,61 @@ class TestPublicShowArticle:
     def test_public_show_invalid_id(self, test_client):
         res = test_client.get(f"{TEST_URL}/{ARTICLE_PUBLIC_SHOW_URL}", params={"article_id": "invalid"})
         assert res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+class TestListContentTruncation:
+    def test_public_list_truncates_content(self, test_client):
+        _, token = register_and_login(test_client)
+        long_content = "A" * 500
+        _create_article(test_client, token, title="Truncate Me", content=long_content, is_visible=True)
+
+        res = test_client.post(
+            f"{TEST_URL}/{ARTICLE_LIST_URL}", params={"content_max_length": 10, "page_size": 1000}
+        )
+        assert res.status_code == status.HTTP_200_OK
+        mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Truncate Me")
+        assert mine["content"] == long_content[:10]
+
+    def test_my_list_truncates_content(self, test_client):
+        _, token = register_and_login(test_client)
+        long_content = "B" * 5000
+        _create_article(test_client, token, title="Private Long", content=long_content, is_visible=False)
+
+        res = test_client.get(
+            f"{TEST_URL}/{ARTICLE_MY_LIST_URL}", headers=_auth(token), params={"content_max_length": 100}
+        )
+        assert res.status_code == status.HTTP_200_OK
+        mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Private Long")
+        assert mine["content"] == long_content[:100]
+
+
+class TestArticleDetailReturnsFullContent:
+    def test_detail_not_truncated(self, test_client):
+        _, token = register_and_login(test_client)
+        long_content = "C" * 500
+        data = _create_article(test_client, token, title="Full Body", content=long_content, is_visible=True)
+        encoded = encode_id(data["id"])
+
+        res = test_client.get(f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token), params={"article_id": encoded})
+        assert res.status_code == status.HTTP_200_OK
+        assert res.json()["data"]["content"] == long_content
+
+
+class TestArticleEncryptedAtRest:
+    def test_content_and_title_not_plaintext_in_db(self, test_client, db_session):
+        from sqlalchemy import text
+
+        _, token = register_and_login(test_client)
+        data = _create_article(test_client, token, title="Secret Title", content="plaintext-secret-body")
+        article_id = data["id"]
+
+        row = db_session.exec(
+            text("SELECT title, content, content_preview FROM article WHERE id = :id"),
+            params={"id": article_id},
+        ).first()
+        assert row is not None
+
+        stored_title, stored_content, stored_preview = row[0], row[1], row[2]
+        assert "Secret Title" not in stored_title
+        assert "plaintext-secret-body" not in stored_content
+        assert "plaintext-secret-body" not in stored_preview

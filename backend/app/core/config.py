@@ -110,6 +110,7 @@ class Configuration(BaseSettings):
     DATABASE_URL: str
     JWT_SECRET_KEY: str
     ID_SECRET_SALT: str
+    ARTICLE_ENCRYPTION_KEY: str
 
     OSS_ACCESS_KEY_ID: str
     OSS_ACCESS_KEY_SECRET: str

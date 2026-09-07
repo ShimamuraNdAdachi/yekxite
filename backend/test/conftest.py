@@ -8,6 +8,8 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 TEST_DB_FILE = Path(__file__).resolve().parent / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
+# 测试用固定加密密钥：避免测试依赖 .env，保证隔离与可重复
+os.environ["ARTICLE_ENCRYPTION_KEY"] = "test-only-article-encryption-key"
 
 # 每次测试会话前删除旧库，保证干净可重复的环境
 if TEST_DB_FILE.exists():

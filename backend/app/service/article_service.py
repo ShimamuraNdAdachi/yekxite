@@ -1,8 +1,6 @@
 from typing import NoReturn
-from collections.abc import Sequence
 from datetime import datetime, timezone
-from sqlmodel import Session, select, case, func
-from sqlalchemy import Row
+from sqlmodel import Session, select, func
 
 from app.entity.persistent.article import Article
 from app.schema.request.article_create import ArticleCreate
@@ -12,6 +10,21 @@ from app.service.article_user_link_service import ArticleUserLinkService
 from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 from app.db.decorators import transactional
 from app.exception.errors import ArticleNotBelongsToUserException, ArticleDeleteFailedException
+
+
+def _truncate_article_content(rows, content_max_length: int) -> list[tuple]:
+    """把已解密的摘要列按 content_max_length 截断，转为 (id, title, content, created_at, updated_at) 元组。"""
+    result = []
+    for row in rows:
+        content = row[2]
+        result.append((
+            row[0],
+            row[1],
+            content[:content_max_length] if content is not None else None,
+            row[3],
+            row[4],
+        ))
+    return result
 
 
 class ArticleService(SoftDeleteService[Article]):
@@ -25,23 +38,12 @@ class ArticleService(SoftDeleteService[Article]):
             *,
             limit: int | None = None,
             offset: int = 0
-    ) -> Sequence[Row]:
+    ) -> list[tuple]:
         """获取文章内容,保留内容的前content_max_length个字符"""
-        statement: select[tuple[
-            int,
-            str,
-            str | None,
-            datetime | None,
-            datetime | None
-        ]] = select(  # type: ignore
+        statement = select(
             Article.id,
             Article.title,
-            case(
-                (func.length(Article.content) > content_max_length,
-                 func.concat(func.substr(Article.content, 1, content_max_length), "")),
-                value=None,
-                else_=Article.content
-            ).label("content"),
+            Article.content_preview.label("content"),
             Article.created_at,
             Article.updated_at
         ).where(
@@ -49,7 +51,8 @@ class ArticleService(SoftDeleteService[Article]):
         )
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
-        return self.session.exec(statement).all()
+        rows = self.session.exec(statement).all()
+        return _truncate_article_content(rows, content_max_length)
 
     def get_visible_count(self) -> int:
         statement = select(func.count()).select_from(Article).where(
@@ -62,7 +65,7 @@ class ArticleService(SoftDeleteService[Article]):
             content_max_length: int,
             page: int = 1,
             page_size: int = 10
-    ) -> tuple[Sequence[Row], int]:
+    ) -> tuple[list[tuple], int]:
         """不允许更长的内容长度，减少传输压力"""
         actual_length = (
             content_max_length
@@ -136,22 +139,17 @@ class ArticleService(SoftDeleteService[Article]):
             *,
             limit: int | None = None,
             offset: int = 0
-    ) -> Sequence[Row]:
+    ) -> list[tuple]:
         article_ids = [
             link.article_id
             for link in ArticleUserLinkService(self.session).get_user_all_article_id(user_id=user_id)
         ]
         if not article_ids:
             return []
-        statement = select(  # type: ignore
+        statement = select(
             Article.id,
             Article.title,
-            case(
-                (func.length(Article.content) > content_max_length,
-                 func.concat(func.substr(Article.content, 1, content_max_length), "")),
-                value=None,
-                else_=Article.content
-            ).label("content"),
+            Article.content_preview.label("content"),
             Article.created_at,
             Article.updated_at
         ).where(
@@ -162,7 +160,8 @@ class ArticleService(SoftDeleteService[Article]):
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
 
-        return self.session.exec(statement).all()
+        rows = self.session.exec(statement).all()
+        return _truncate_article_content(rows, content_max_length)
 
     def get_user_all_articles_count(self, user_id: int) -> int:
         article_ids = [
@@ -183,7 +182,7 @@ class ArticleService(SoftDeleteService[Article]):
             content_max_length: int,
             page: int = 1,
             page_size: int = 10
-    ) -> tuple[Sequence[Row], int]:
+    ) -> tuple[list[tuple], int]:
         actual_length = (
             content_max_length
             if 0 <= content_max_length <= PRIVATE_ARTICLE_CONTENT_MAX_LENGTH

@@ -1,6 +1,5 @@
 from pydantic import RootModel
 from collections.abc import Sequence
-from sqlalchemy import Row
 
 from app.schema.response.article_public import ArticlePublic
 from app.entity.persistent.article import Article
@@ -36,23 +35,10 @@ class ArticlePublicCollection(RootModel):
             )
 
     @classmethod
-    def convert_by_raw_article_rows(cls, article_data: Row | Sequence[Row] | None):
-        if article_data is None:
+    def convert_by_raw_article_rows(cls, article_data: Sequence[tuple] | None):
+        if not article_data:
             return cls([])
-        if isinstance(article_data, Row):
-            single_list = [ArticlePublic.from_tuple(tuple(article_data))]
-            return cls(single_list)
-        elif isinstance(article_data, list):
-            public_list = []
-            for article in article_data:
-                if not isinstance(article, Row):
-                    raise TypeError(f"list contains none Article type: {type(article)}")
-                public_list.append(ArticlePublic.from_tuple(tuple(article)))
-            return cls(public_list)
-        else:
-            raise TypeError(
-                f"input type must be Article instance or Article List,current type: {type(article_data)}"
-            )
+        return cls([ArticlePublic.from_tuple(tuple(row)) for row in article_data])
 
 
 ArticlePublicCollection.model_rebuild()
