@@ -1,5 +1,6 @@
 from datetime import datetime
 from pydantic import EmailStr
+from sqlalchemy import Column, DateTime
 from sqlmodel import SQLModel, Field
 
 from app.schema.request.user_create import UserCreate
@@ -15,8 +16,8 @@ class User(SQLModel, table=True):
     email: EmailStr | None = Field(default=None, unique=True, index=True)
     hashed_password: str
     role: Role = Field(default=Role.USER)
-    created_at: datetime
-    updated_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
 
     @classmethod
     def from_user_create(cls, user_create: UserCreate, created_at: datetime):

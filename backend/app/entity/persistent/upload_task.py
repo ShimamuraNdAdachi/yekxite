@@ -1,3 +1,4 @@
+from sqlalchemy import Column, DateTime
 from sqlmodel import SQLModel, Field
 from datetime import datetime
 
@@ -17,5 +18,5 @@ class UploadTask(SQLModel, table=True):
     parent_folder_id: int | None  # 云盘场景才有
     object_key: str | None  # user/{uid}/{scene}/{task_id}
     status: UploadTaskStatus
-    created_at: datetime
-    expired_at: datetime
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    expired_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

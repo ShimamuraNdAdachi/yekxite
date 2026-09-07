@@ -47,7 +47,7 @@ class ArticleService(SoftDeleteService[Article]):
             Article.created_at,
             Article.updated_at
         ).where(
-            (Article.is_visible == 1) & (Article.is_deleted == False)
+            (Article.is_visible.is_(True)) & (Article.is_deleted == False)
         )
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
@@ -56,7 +56,7 @@ class ArticleService(SoftDeleteService[Article]):
 
     def get_visible_count(self) -> int:
         statement = select(func.count()).select_from(Article).where(
-            (Article.is_visible == 1) & (Article.is_deleted == False)
+            (Article.is_visible.is_(True)) & (Article.is_deleted == False)
         )
         return self.session.exec(statement).one()
 
@@ -79,7 +79,7 @@ class ArticleService(SoftDeleteService[Article]):
     def get_public_article_by_id(self, article_id: int) -> Article | None:
         statement = select(Article).where(
             (Article.id == article_id)
-            & (Article.is_visible == 1)
+            & (Article.is_visible.is_(True))
             & (Article.is_deleted == False)
         )
         return self.session.exec(statement).first()

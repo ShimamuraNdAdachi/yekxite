@@ -1,4 +1,4 @@
-from sqlalchemy import Column
+from sqlalchemy import Column, DateTime
 from sqlmodel import SQLModel, Field
 from datetime import datetime, timezone
 
@@ -22,8 +22,8 @@ class Article(SQLModel, table=True):
     content: str | None = Field(default=None, sa_column=Column(EncryptedText))
     content_preview: str | None = Field(default=None, sa_column=Column(EncryptedText))
     is_visible: bool
-    created_at: datetime
-    updated_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     is_deleted: bool = Field(default=False)
 
     @classmethod

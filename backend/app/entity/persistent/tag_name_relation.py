@@ -1,3 +1,4 @@
+from sqlalchemy import Column, DateTime
 from sqlmodel import SQLModel, Field
 from datetime import datetime
 
@@ -12,4 +13,4 @@ class TagNameRelation(SQLModel, table=True):
     relation_type: TagRelationType
     weight: float
     expand_search = Field(default=True)
-    created_at: datetime
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

@@ -1,3 +1,4 @@
+from sqlalchemy import Column, DateTime
 from sqlmodel import SQLModel, Field
 from datetime import datetime
 
@@ -8,5 +9,5 @@ class DriveFile(SQLModel, table=True):
     file_id: int  # = Field(foreign_key="file.id")
     folder_id: int | None
     is_deleted: bool = Field(default=False)
-    created_at: datetime
-    updated_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))

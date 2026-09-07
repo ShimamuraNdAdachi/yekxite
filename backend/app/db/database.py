@@ -17,9 +17,11 @@ def get_db_engine() -> Engine:
         if not DB_URL:
             raise ValueError("DATABASE_URL unset")
         db_logger.debug("creating database engine")
+        # check_same_thread 仅 SQLite 需要；PG 等其它方言不认该参数
+        connect_args = {"check_same_thread": False} if DB_URL.startswith("sqlite") else {}
         _engine = create_engine(
             str(DB_URL),
-            connect_args={"check_same_thread": False},
+            connect_args=connect_args,
             echo=True if ENV == DEV else False  # 关键：打印执行的SQL
         )
         # create_async_engine(
