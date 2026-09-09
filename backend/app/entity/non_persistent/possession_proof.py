@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from app.enum.storage_scene import UploadScene
+
 
 @dataclass
 class PossessionProof:
@@ -14,7 +16,8 @@ class PossessionProof:
     file_hash: str
     file_name: str
     file_info: str | None
-    parent_folder_id: int | None
+    scene: UploadScene
+    context: dict | None
     expected_hash: str
     expires_at: datetime
 

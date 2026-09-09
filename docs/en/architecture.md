@@ -20,8 +20,10 @@ backend/app/
   api/routes/drive/file/file.py     # file data / delete / download URL
   api/routes/drive/folder/folder.py # folder management
   api/routes/article.py             # article endpoints (list/create/show/public-show, etc.)
-  service/drive_file_upload_service.py  # upload orchestration (register task → direct-upload signature → callback persistence)
-  service/upload_callback_service.py    # OSS callback dispatch
+  service/file_upload_service.py        # generic upload orchestration (register task → direct-upload signature → callback persistence)
+  service/drive_file_upload_service.py  # drive upload facade (pins DRIVE_FILE scene, delegates to generic service)
+  service/upload/                       # scene handlers (protocol + registry + drive scene)
+  service/upload_callback_service.py    # OSS callback entry (routes to generic service, finalizes by task.scene)
   service/upload_task_service.py        # upload session state machine
   service/storage/                  # storage facade (OSS / database backend)
   entity/persistent/upload_task.py  # upload session (persisted, 2-hour expiry)

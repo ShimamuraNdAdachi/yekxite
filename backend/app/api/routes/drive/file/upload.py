@@ -9,7 +9,7 @@ from app.constant.url import (
     FILE_UPLOAD_PROOF_URL,
 )
 from app.core.config import Config
-from app.schema.request.oss_upload_task_request import OssUploadTaskRequest
+from app.schema.request.drive_file_upload_request import DriveFileUploadRequest
 from app.schema.request.possession_proof_request import PossessionProofRequest
 from app.schema.response.result_response import ResultResponse
 from app.service.drive_file_upload_service import DriveFileUploadService
@@ -41,7 +41,7 @@ def create_upload_task(
         *,
         session: SessionDep,
         current_user: CurrentUser,
-        request_data: OssUploadTaskRequest,
+        request_data: DriveFileUploadRequest,
 ):
     task, signature, challenge = DriveFileUploadService(session).register_upload_task(
         user_id=current_user.id,

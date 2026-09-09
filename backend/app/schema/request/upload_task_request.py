@@ -1,13 +1,12 @@
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schema.encrypted_ID import SecretID
 
+class UploadTaskRequest(BaseModel):
+    """创建上传任务的通用请求体，场景专属字段由子类扩展。"""
 
-class OssUploadTaskRequest(BaseModel):
     file_hash: str
     file_size: int
     file_name: str
     file_info: str | None = Field(default=None)
-    parent_folder_id: SecretID | None = Field(default=None)
 
     model_config = ConfigDict(from_attributes=True)

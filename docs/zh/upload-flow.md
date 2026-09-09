@@ -3,12 +3,12 @@
 ## 流程
 
 1. GET `/upload/config` → 获取 chunk_size / max_file_size 等配置
-2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + parent_folder_id）：
+2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + 场景专属 context，云盘为 parent_folder_id）：
    - 未命中已有内容 → 返回 `upload_id` + OSS 直传签名（`signature`）
    - 命中已有内容（哈希 + size 均匹配）→ 返回持有证明挑战（`challenge`）
 3. 命中挑战时（秒传）：客户端读本地文件 `[offset, offset+length)` 区间，计算 `sha256(challenge_token || 区间字节)`，POST `/upload/proof` 提交；校验通过后复用已有 OSS 对象完成绑定（跳过上传）
 4. 未命中时：客户端凭签名直传 OSS（文件字节不经过后端）
-5. OSS 回调 POST `/callback` → 校验后落地 FileEntity + DriveFile + DriveFileShare（owner）
+5. OSS 回调 POST `/callback` → 校验后落地 FileEntity，再按场景处理器落地（云盘：DriveFile + DriveFileShare owner）
 
 ## 关键约定
 
@@ -20,3 +20,4 @@
 - 分片大小默认 5MB（`Config.local_storage.chunk.default_chunk_size`）、最大文件 50GB（`default_max_file_size`）
 - 下载链接由 OSS 预签名生成（`GET /drive/file/download-url`），bucket 以数据库 `FileEntity.uri` 解析为准；上传 bucket 来自 env `OSS_BUCKET`
 - 文件元信息存 `file` 表（`FileEntity`），与用户的归属关系存 `drive_file_share` 表（owner/editor/viewer）
+- 上传逻辑分层：通用 `FileUploadService` 负责 FileEntity / UploadTask / OSS / 秒传，场景差异由 `UploadSceneHandler` 注入（见 `service/upload/`）；`UploadTask.context`（JSON 列）承载场景专属数据（云盘 `parent_folder_id` 等），云盘门面 `DriveFileUploadService` 固定 `DRIVE_FILE` 场景并转发到通用服务

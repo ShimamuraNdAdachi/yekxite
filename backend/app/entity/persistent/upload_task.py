@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime
+from sqlalchemy import Column, DateTime, JSON
 from sqlmodel import SQLModel, Field
 from datetime import datetime
 
@@ -15,7 +15,7 @@ class UploadTask(SQLModel, table=True):
     file_size: int
     file_name: str
     file_info: str | None
-    parent_folder_id: int | None  # 云盘场景才有
+    context: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))  # 场景专属数据（云盘 parent_folder_id 等）
     object_key: str | None  # user/{uid}/{scene}/{task_id}
     status: UploadTaskStatus
     created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

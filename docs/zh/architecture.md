@@ -20,8 +20,10 @@ backend/app/
   api/routes/drive/file/file.py     # 文件数据 / 删除 / 下载链接
   api/routes/drive/folder/folder.py # 文件夹管理
   api/routes/article.py             # 文章接口（list/create/show/public-show 等）
-  service/drive_file_upload_service.py  # 上传编排（注册任务 → 直传签名 → 回调落地）
-  service/upload_callback_service.py    # OSS 回调分发
+  service/file_upload_service.py        # 通用上传编排（注册任务 → 直传签名 → 回调落地）
+  service/drive_file_upload_service.py  # 云盘上传门面（固定 DRIVE_FILE 场景，转发到通用服务）
+  service/upload/                       # 场景处理器（协议 + 注册表 + 云盘场景）
+  service/upload_callback_service.py    # OSS 回调入口（统一走通用服务，按 task.scene 落地）
   service/upload_task_service.py        # 上传会话状态机
   service/storage/                  # 存储 facade（OSS / 数据库 backend）
   entity/persistent/upload_task.py  # 上传会话（持久化，2 小时过期）
