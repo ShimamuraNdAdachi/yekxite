@@ -35,6 +35,7 @@ export default function ArticleEditorPage() {
         if (res.success && res.data) {
           setTitle(res.data.title)
           setContent(res.data.content || '')
+          setIsVisible(res.data.is_visible)
         }
       })
       .catch(console.error)

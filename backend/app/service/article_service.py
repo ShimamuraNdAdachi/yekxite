@@ -3,28 +3,34 @@ from datetime import datetime, timezone
 from sqlmodel import Session, select, func
 
 from app.entity.persistent.article import Article
+from app.schema.article_row import ArticleRow
 from app.schema.request.article_create import ArticleCreate
 from app.schema.request.article_update import ArticleUpdate
 from app.service.common_service import SoftDeleteService
 from app.service.article_user_link_service import ArticleUserLinkService
-from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 from app.db.decorators import transactional
 from app.exception.errors import ArticleNotBelongsToUserException, ArticleDeleteFailedException
+from app.utils.length_limit import ensure_valid_length
+from app.constant.value.article import PUBLIC_ARTICLE_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 
-
-def _truncate_article_content(rows, content_max_length: int) -> list[tuple]:
+def _truncate_article_content(article_rows: list[ArticleRow], content_max_length: int) -> list[ArticleRow]:
     """把已解密的摘要列按 content_max_length 截断，转为 (id, title, content, created_at, updated_at) 元组。"""
     result = []
-    for row in rows:
-        content = row[2]
-        result.append((
-            row[0],
-            row[1],
-            content[:content_max_length] if content is not None else None,
-            row[3],
-            row[4],
+    for article_row in article_rows:
+        content = article_row.content
+        result.append(ArticleRow(
+            id=article_row.id,
+            title=article_row.title,
+            content=content[:content_max_length],
+            is_visible=article_row.is_visible,
+            created_at=article_row.created_at,
+            updated_at=article_row.updated_at
         ))
     return result
+
+def _to_article_rows(rows) -> list[ArticleRow]:
+    """把 select 投影结果转成命名行；截断由 DTO 层按需调用 ArticleRow.truncate 完成。"""
+    return [ArticleRow.from_projection(row) for row in rows]
 
 
 class ArticleService(SoftDeleteService[Article]):
@@ -34,16 +40,16 @@ class ArticleService(SoftDeleteService[Article]):
 
     def get_visible(
             self,
-            content_max_length: int,
             *,
             limit: int | None = None,
             offset: int = 0
-    ) -> list[tuple]:
-        """获取文章内容,保留内容的前content_max_length个字符"""
+    ) -> list[ArticleRow]:
+        """获取全部可见文章行（不截断正文，截断属于 DTO 层的传输策略）"""
         statement = select(
             Article.id,
             Article.title,
             Article.content_preview.label("content"),
+            Article.is_visible,
             Article.created_at,
             Article.updated_at
         ).where(
@@ -51,8 +57,7 @@ class ArticleService(SoftDeleteService[Article]):
         )
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
-        rows = self.session.exec(statement).all()
-        return _truncate_article_content(rows, content_max_length)
+        return _to_article_rows(self.session.exec(statement).all())
 
     def get_visible_count(self) -> int:
         statement = select(func.count()).select_from(Article).where(
@@ -62,19 +67,23 @@ class ArticleService(SoftDeleteService[Article]):
 
     def list_all_visible_articles(
             self,
-            content_max_length: int,
             page: int = 1,
             page_size: int = 10
-    ) -> tuple[list[tuple], int]:
-        """不允许更长的内容长度，减少传输压力"""
-        actual_length = (
-            content_max_length
-            if 0 <= content_max_length <= TRANSFER_CONTENT_MAX_LENGTH
-            else TRANSFER_CONTENT_MAX_LENGTH
-        )
+    ) -> tuple[list[ArticleRow], int]:
         total = self.get_visible_count()
         offset = (page - 1) * page_size
-        return self.get_visible(actual_length, limit=page_size, offset=offset), total
+        return self.get_visible(limit=page_size, offset=offset), total
+
+    def list_all_visible_articles_with_truncated_content(
+            self,
+            page: int = 1,
+            page_size: int = 10,
+            content_max_length: int = PUBLIC_ARTICLE_CONTENT_MAX_LENGTH
+    ) -> tuple[list[ArticleRow], int]:
+        total = self.get_visible_count()
+        offset = (page - 1) * page_size
+        article_rows = self.get_visible(limit=page_size, offset=offset)
+        return _truncate_article_content(article_rows, ensure_valid_length(content_max_length, upper_bound=PUBLIC_ARTICLE_CONTENT_MAX_LENGTH)), total
 
     def get_public_article_by_id(self, article_id: int) -> Article | None:
         statement = select(Article).where(
@@ -86,14 +95,12 @@ class ArticleService(SoftDeleteService[Article]):
 
     @transactional()
     def create_article_by_user(self, *, user_id: int, article_create: ArticleCreate) -> Article:
-
         article_db = self.create(
             obj_in=Article.from_article_create(article_create=article_create, created_at=datetime.now(timezone.utc)))
 
         ArticleUserLinkService(self.session).create_article_user_connection_by_id(article_id=article_db.id,
                                                                                   user_id=user_id)
-        article = Article.model_validate(article_db)
-        return article
+        return article_db
 
     @transactional()
     def delete_user_article(self, *, user_id: int, article_id: int) -> bool:
@@ -135,11 +142,10 @@ class ArticleService(SoftDeleteService[Article]):
     def get_user_all_articles(
             self,
             user_id: int,
-            content_max_length: int,
             *,
             limit: int | None = None,
             offset: int = 0
-    ) -> list[tuple]:
+    ) -> list[ArticleRow]:
         article_ids = [
             link.article_id
             for link in ArticleUserLinkService(self.session).get_user_all_article_id(user_id=user_id)
@@ -150,6 +156,7 @@ class ArticleService(SoftDeleteService[Article]):
             Article.id,
             Article.title,
             Article.content_preview.label("content"),
+            Article.is_visible,
             Article.created_at,
             Article.updated_at
         ).where(
@@ -160,8 +167,7 @@ class ArticleService(SoftDeleteService[Article]):
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
 
-        rows = self.session.exec(statement).all()
-        return _truncate_article_content(rows, content_max_length)
+        return _to_article_rows(self.session.exec(statement).all())
 
     def get_user_all_articles_count(self, user_id: int) -> int:
         article_ids = [
@@ -176,23 +182,33 @@ class ArticleService(SoftDeleteService[Article]):
         )
         return self.session.exec(statement).one()
 
-    def get_user_all_truncate_articles(
+    def list_user_articles(
             self,
             user_id: int,
-            content_max_length: int,
             page: int = 1,
             page_size: int = 10
-    ) -> tuple[list[tuple], int]:
-        actual_length = (
-            content_max_length
-            if 0 <= content_max_length <= PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
-            else PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
-        )
+    ) -> tuple[list[ArticleRow], int]:
+        """分页返回用户名下的文章行"""
         total = self.get_user_all_articles_count(user_id=user_id)
         offset = (page - 1) * page_size
         return self.get_user_all_articles(
             user_id=user_id,
-            content_max_length=actual_length,
             limit=page_size,
             offset=offset
         ), total
+    
+    def get_user_all_truncate_articles(
+            self,
+            user_id: int,
+            content_max_length: int = PRIVATE_ARTICLE_CONTENT_MAX_LENGTH,
+            page: int = 1,
+            page_size: int = 10
+    ) -> tuple[list[ArticleRow], int]:
+        total = self.get_user_all_articles_count(user_id=user_id)
+        offset = (page - 1) * page_size
+        article_rows = self.get_user_all_articles(
+            user_id=user_id,
+            limit=page_size,
+            offset=offset
+        )
+        return _truncate_article_content(article_rows, ensure_valid_length(content_max_length, upper_bound=PRIVATE_ARTICLE_CONTENT_MAX_LENGTH)), total

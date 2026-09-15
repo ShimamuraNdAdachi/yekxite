@@ -13,7 +13,8 @@ from app.constant.url import (
     ARTICLE_MY_LIST_URL,
     ARTICLE_PUBLIC_SHOW_URL,
 )
-from app.utils.id import encode_id
+from app.constant.value.article import PUBLIC_ARTICLE_CONTENT_MAX_LENGTH
+from app.utils.id import decode_id
 from test.utils import register_and_login
 
 TEST_URL = f"/{API_URL}/{V1_URL}/{ARTICLE_URL}"
@@ -39,7 +40,38 @@ class TestCreateArticle:
         data = _create_article(test_client, token, title="Hello")
         assert data["title"] == "Hello"
         assert data["content"] == "hello content"
-        assert isinstance(data["id"], int)
+        # create 必须在 API 边界返回加密后的字符串 id，而不是内部明文 int
+        assert isinstance(data["id"], str) and data["id"]
+
+    def test_create_does_not_leak_internal_columns(self, test_client):
+        """响应体不得包含 content_preview / is_deleted 等内部列。"""
+        _, token = register_and_login(test_client)
+        data = _create_article(test_client, token, title="No Leak")
+        assert "content_preview" not in data
+        assert "is_deleted" not in data
+
+    def test_created_id_is_usable_at_api_boundary(self, test_client):
+        """create 返回的 id 必须能直接回传给其它接口（加密边界自洽）。"""
+        _, token = register_and_login(test_client)
+        data = _create_article(test_client, token, title="Round Trip")
+
+        res = test_client.get(
+            f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token), params={"article_id": data["id"]}
+        )
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        assert res.json()["data"]["title"] == "Round Trip"
+
+    def test_create_raw_int_id_rejected(self, test_client):
+        """明文 int id 仍应被加密边界拒绝，证明返回的确实是加密串。"""
+        _, token = register_and_login(test_client)
+        data = _create_article(test_client, token, title="Raw Int")
+
+        res = test_client.get(
+            f"{TEST_URL}/{ARTICLE_GET_URL}",
+            headers=_auth(token),
+            params={"article_id": decode_id(data["id"])},
+        )
+        assert res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_create_empty_title(self, test_client):
         _, token = register_and_login(test_client)
@@ -88,7 +120,7 @@ class TestShowArticle:
     def test_show_own_article(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="Show Me")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.get(f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token), params={"article_id": encoded})
         assert res.status_code == status.HTTP_200_OK
@@ -97,7 +129,7 @@ class TestShowArticle:
     def test_show_other_user_article_forbidden(self, test_client):
         _, token_a = register_and_login(test_client)
         data = _create_article(test_client, token_a, title="Mine")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         _, token_b = register_and_login(test_client)
         res = test_client.get(f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token_b), params={"article_id": encoded})
@@ -113,7 +145,7 @@ class TestModifyArticle:
     def test_modify_own_article(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="Old Title")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.post(
             f"{TEST_URL}/{ARTICLE_MODIFY_URL}",
@@ -128,7 +160,7 @@ class TestModifyArticle:
     def test_modify_other_user_article_forbidden(self, test_client):
         _, token_a = register_and_login(test_client)
         data = _create_article(test_client, token_a, title="Mine")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         _, token_b = register_and_login(test_client)
         res = test_client.post(
@@ -143,7 +175,7 @@ class TestDeleteArticle:
     def test_delete_own_article(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="To Delete")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.post(f"{TEST_URL}/{ARTICLE_DELETE_URL}", headers=_auth(token), params={"article_id": encoded})
         assert res.status_code == status.HTTP_200_OK
@@ -152,7 +184,7 @@ class TestDeleteArticle:
     def test_delete_other_user_article_forbidden(self, test_client):
         _, token_a = register_and_login(test_client)
         data = _create_article(test_client, token_a, title="Mine")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         _, token_b = register_and_login(test_client)
         res = test_client.post(f"{TEST_URL}/{ARTICLE_DELETE_URL}", headers=_auth(token_b), params={"article_id": encoded})
@@ -163,7 +195,7 @@ class TestArticleIdList:
     def test_all_id_contains_own_article(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="One")
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.get(f"{TEST_URL}/{GET_ALL_ARTICLE_ID_URL}", headers=_auth(token))
         assert res.status_code == status.HTTP_200_OK
@@ -198,7 +230,7 @@ class TestPublicShowArticle:
     def test_public_show_visible_article(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="Public Article", content="full body", is_visible=True)
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.get(f"{TEST_URL}/{ARTICLE_PUBLIC_SHOW_URL}", params={"article_id": encoded})
         assert res.status_code == status.HTTP_200_OK
@@ -209,7 +241,7 @@ class TestPublicShowArticle:
     def test_public_show_hidden_article_returns_null(self, test_client):
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="Hidden Article", is_visible=False)
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.get(f"{TEST_URL}/{ARTICLE_PUBLIC_SHOW_URL}", params={"article_id": encoded})
         assert res.status_code == status.HTTP_200_OK
@@ -245,13 +277,43 @@ class TestListContentTruncation:
         mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Private Long")
         assert mine["content"] == long_content[:100]
 
+    def test_non_positive_content_max_length_is_clamped_not_emptied(self, test_client):
+        """content_max_length=0/负数不是合法长度，应回落到上限，而不是把正文截成空串。"""
+        _, token = register_and_login(test_client)
+        content = "D" * 50
+        _create_article(test_client, token, title="Zero Limit", content=content, is_visible=True)
+
+        for bad_length in (0, -5):
+            res = test_client.post(
+                f"{TEST_URL}/{ARTICLE_LIST_URL}",
+                params={"content_max_length": bad_length, "page_size": 1000},
+            )
+            assert res.status_code == status.HTTP_200_OK, res.json()
+            mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Zero Limit")
+            assert mine["content"] == content
+
+    def test_content_max_length_above_upper_bound_is_clamped(self, test_client):
+        """超大 content_max_length 应被夹到公开列表上限，而不是整段返回或截成空串。"""
+        _, token = register_and_login(test_client)
+        content = "E" * 500
+        _create_article(test_client, token, title="Huge Limit", content=content, is_visible=True)
+
+        res = test_client.post(
+            f"{TEST_URL}/{ARTICLE_LIST_URL}",
+            params={"content_max_length": 10 ** 9, "page_size": 1000},
+        )
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Huge Limit")
+        # 上限为 TRANSFER_CONTENT_MAX_LENGTH(100)：既不是 1e9 也不是空串
+        assert mine["content"] == content[:PUBLIC_ARTICLE_CONTENT_MAX_LENGTH]
+
 
 class TestArticleDetailReturnsFullContent:
     def test_detail_not_truncated(self, test_client):
         _, token = register_and_login(test_client)
         long_content = "C" * 500
         data = _create_article(test_client, token, title="Full Body", content=long_content, is_visible=True)
-        encoded = encode_id(data["id"])
+        encoded = data["id"]
 
         res = test_client.get(f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token), params={"article_id": encoded})
         assert res.status_code == status.HTTP_200_OK
@@ -265,10 +327,11 @@ class TestArticleEncryptedAtRest:
         _, token = register_and_login(test_client)
         data = _create_article(test_client, token, title="Secret Title", content="plaintext-secret-body")
         article_id = data["id"]
+        assert isinstance(article_id, str) and article_id
 
         row = db_session.exec(
             text("SELECT title, content, content_preview FROM article WHERE id = :id"),
-            params={"id": article_id},
+            params={"id": decode_id(article_id)},
         ).first()
         assert row is not None
 

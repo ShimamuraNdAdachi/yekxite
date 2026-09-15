@@ -96,7 +96,8 @@ export interface ArticleUpdate {
   is_visible: boolean
 }
 
-/** 公开文章（backend/app/schema/response/article_public.py） */
+/** 公开文章（backend/app/schema/response/article_public.py）
+ *  注意：公开视图不暴露 is_visible —— 该字段恒为 true，只有 ArticlePrivate 才携带 */
 export interface ArticlePublic {
   id: string // encrypted ID
   title: string
@@ -105,11 +106,13 @@ export interface ArticlePublic {
   updated_at?: string
 }
 
-/** 私有文章（backend/app/schema/response/article_private.py） */
+/** 私有文章（backend/app/schema/response/article_private.py）
+ *  携带 is_visible，供编辑器回填可见性，避免保存时把私密文章改成公开 */
 export interface ArticlePrivate {
   id: string // encrypted ID
   title: string
   content?: string
+  is_visible: boolean
   created_at: string
   updated_at?: string
 }

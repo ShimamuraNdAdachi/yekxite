@@ -23,9 +23,9 @@ export const articleApi = {
       })
       .then((r) => r.data),
 
-  /** 创建新文章 */
+  /** 创建新文章（后端返回 owner 视角的 ArticlePrivate） */
   create: (data: ArticleCreate) =>
-    client.post<ApiResponse<ArticlePublic>>('/article/create', data).then((r) => r.data),
+    client.post<ApiResponse<ArticlePrivate>>('/article/create', data).then((r) => r.data),
 
   /** 删除指定文章 */
   delete: (articleId: string) =>
@@ -33,9 +33,9 @@ export const articleApi = {
       .post<ApiResponse>('/article/delete', null, { params: { article_id: articleId } })
       .then((r) => r.data),
 
-  /** 修改文章 */
+  /** 修改文章（后端返回 owner 视角的 ArticlePrivate） */
   modify: (data: ArticleUpdate) =>
-    client.post<ApiResponse<ArticlePublic>>('/article/modify', data).then((r) => r.data),
+    client.post<ApiResponse<ArticlePrivate>>('/article/modify', data).then((r) => r.data),
 
   /** 获取当前用户的单篇文章详情 */
   show: (articleId: string) =>

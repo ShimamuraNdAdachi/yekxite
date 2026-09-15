@@ -3,7 +3,9 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from app.entity.persistent.article import Article
+from app.schema.article_row import ArticleRow
 from app.schema.encrypted_ID import SecretIDOut
+from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH
 
 
 class ArticlePublic(BaseModel):
@@ -16,17 +18,16 @@ class ArticlePublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     @classmethod
-    def from_tuple(cls, article_tuple: tuple[int, str, str | None, datetime, datetime | None]):
-        """
-        新增：通过 元组 tuple 初始化 ArticlePublic
-        元组顺序：(id, title, content, created_at, updated_at)
-        """
+    def from_row(
+            cls,
+            row: ArticleRow,
+    ):
         return cls(
-            id=article_tuple[0],
-            title=article_tuple[1],
-            content=article_tuple[2],
-            created_at=article_tuple[3],
-            updated_at=article_tuple[4],
+            id=row.id,
+            title=row.title,
+            content=row.content,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
         )
 
     @classmethod
@@ -38,13 +39,3 @@ class ArticlePublic(BaseModel):
             created_at=article.created_at,
             updated_at=article.updated_at
         )
-# def __init__(self, article_id, article_title, article_content, article_created_at, article_updated_at, /, **data: Any):
-#     article_data = {
-#         "id": article_id,
-#         "title": article_title,
-#         "content": article_content,
-#         "created_at": article_created_at,
-#         "updated_at": article_updated_at
-#     }
-#     article_data.update(data)
-#     super().__init__(**article_data)

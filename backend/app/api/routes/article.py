@@ -8,12 +8,11 @@ from app.schema.response.result_response import ResultResponse
 from app.schema.response.article_private import ArticlePrivate
 from app.schema.response.article_public import ArticlePublic
 from app.schema.response.article_id_list import ArticleIDList
-from app.schema.response.article_private_collection import ArticlePrivateCollection
-from app.schema.response.article_public_collection import ArticlePublicCollection
 from app.schema.page import Page
 from app.schema.encrypted_ID import SecretID
+from app.utils.length_limit import ensure_valid_length
 from app.api.deps import CurrentUser, SessionDep
-from app.constant.value.article import TRANSFER_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
+from app.constant.value.article import PUBLIC_ARTICLE_CONTENT_MAX_LENGTH, PRIVATE_ARTICLE_CONTENT_MAX_LENGTH
 from app.constant.message.utils import DELETE_SUCCESS_MESSAGE
 from app.constant.url import (
     ARTICLE_URL,
@@ -30,21 +29,6 @@ from app.constant.url import (
 router = APIRouter(prefix=f"/{ARTICLE_URL}", tags=["article"])
 
 
-@router.post(f"/{ARTICLE_LIST_URL}")
-def list_all_articles(
-        *,
-        session: SessionDep,
-        content_max_length: int = TRANSFER_CONTENT_MAX_LENGTH,
-        page: int = 1,
-        page_size: int = 10
-):
-    rows, total = ArticleService(session).list_all_visible_articles(content_max_length, page, page_size)
-    items = ArticlePublicCollection.convert_by_raw_article_rows(rows).root
-    return ResultResponse.ok(
-        data=Page[ArticlePublic](items=items, total=total, page=page, page_size=page_size)
-    )
-
-
 @router.post(f"/{ARTICLE_CREATE_URL}")
 def create_article(
         *,
@@ -52,10 +36,11 @@ def create_article(
         article_in: ArticleCreate,
         current_user: CurrentUser
 ):
+    article = ArticleService(session).create_article_by_user(
+        user_id=current_user.id,
+        article_create=article_in)
     return ResultResponse.from_pydantic_object(status_code=status.HTTP_201_CREATED,
-                                               data=ArticleService(session).create_article_by_user(
-                                                   user_id=current_user.id,
-                                                   article_create=article_in))
+                                               data=ArticlePrivate.from_article_entity(article))
 
 
 @router.post(f"/{ARTICLE_DELETE_URL}")
@@ -113,13 +98,32 @@ def get_user_all_articles(
         page: int = 1,
         page_size: int = 10
 ):
-    rows, total = ArticleService(session).get_user_all_truncate_articles(
+    article_rows, total = ArticleService(session).get_user_all_truncate_articles(
         user_id=current_user.id,
-        content_max_length=content_max_length,
         page=page,
-        page_size=page_size
+        page_size=page_size,
+        content_max_length=content_max_length
     )
-    items = ArticlePrivateCollection.convert_by_raw_article_rows(rows).root
+    items = [ArticlePrivate.from_row(article_row) for article_row in article_rows]
     return ResultResponse.ok(
         data=Page[ArticlePrivate](items=items, total=total, page=page, page_size=page_size)
+    )
+
+
+@router.post(f"/{ARTICLE_LIST_URL}")
+def list_all_articles(
+        *,
+        session: SessionDep,
+        content_max_length: int = PUBLIC_ARTICLE_CONTENT_MAX_LENGTH,
+        page: int = 1,
+        page_size: int = 10
+):
+    rows, total = ArticleService(session).list_all_visible_articles_with_truncated_content(
+        page=page,
+        page_size=page_size,
+        content_max_length=content_max_length
+    )
+    items = [ArticlePublic.from_row(row) for row in rows]
+    return ResultResponse.ok(
+        data=Page[ArticlePublic](items=items, total=total, page=page, page_size=page_size)
     )
