@@ -2,6 +2,10 @@ from typing import Final
 
 GET_FILE_UPLOAD_CONFIG_MESSAGE: Final[str] = "file upload config"
 
+CREATE_UPLOAD_TASK_SUCCESS: Final[str] = "upload task created!"
+
+INSTANT_UPLOAD_CHALLENGE_ISSUED: Final[str] = "content already exists, prove possession to finish instantly"
+
 GET_FILE_UPLOAD_SESSION_ID_MESSAGE: Final[str] = "session created!"
 
 SHARD_TOO_LARGE: Final[str] = "the shard is too large!"

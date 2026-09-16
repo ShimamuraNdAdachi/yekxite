@@ -1,7 +1,12 @@
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, SessionDep
-from app.constant.message.file import GET_FILE_UPLOAD_CONFIG_MESSAGE, UPLOAD_FILE_SUCCESS
+from app.constant.message.file import (
+    GET_FILE_UPLOAD_CONFIG_MESSAGE,
+    CREATE_UPLOAD_TASK_SUCCESS,
+    INSTANT_UPLOAD_CHALLENGE_ISSUED,
+    UPLOAD_FILE_SUCCESS,
+)
 from app.constant.url import (
     FILE_UPLOAD_URL,
     FILE_UPLOAD_CONFIG_URL,
@@ -54,10 +59,10 @@ def create_upload_task(
 
     # 秒传命中：返回持有证明挑战，客户端证明持有内容后才能复用已存在的 OSS 对象
     if challenge is not None:
-        return ResultResponse.ok(message=GET_FILE_UPLOAD_CONFIG_MESSAGE, data={"challenge": challenge})
+        return ResultResponse.ok(message=INSTANT_UPLOAD_CHALLENGE_ISSUED, data={"challenge": challenge})
 
     return ResultResponse.ok(
-        message=GET_FILE_UPLOAD_CONFIG_MESSAGE,
+        message=CREATE_UPLOAD_TASK_SUCCESS,
         data={"upload_id": task.id, "signature": signature},
     )
 
