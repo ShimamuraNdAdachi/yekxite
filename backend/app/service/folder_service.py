@@ -1,31 +1,55 @@
 from sqlmodel import Session, select
 from datetime import datetime, timezone
 from collections.abc import Sequence
+from fastapi import status
 
 from app.service.common_service import SoftDeleteService
 from app.entity.persistent.folder import Folder
 from app.db.decorators import transactional
 from app.utils.file import is_valid_dirname
-from app.exception.errors import FolderNotBelongsToUserException
-from app.exception.errors import FolderNameInvalidException
+from app.core.logger import security_logger
+from app.constant.value.folder import MAX_FOLDER_DEPTH
+from app.constant.message.exceptions import FOLDER_ANCESTRY_INVALID_EXCEPTION_MESSAGE
+from app.exception.errors import FolderNotBelongsToUserException, FolderNameInvalidException, BusinessException
+
 
 
 class FolderService(SoftDeleteService[Folder]):
     def __init__(self, session: Session):
         super().__init__(session=session, entity_class=Folder)
 
-    def get_folder_path_breadcrumbs(self, folder_id: int | None) -> list[tuple]:
+    def get_folder_path_breadcrumbs(self, *, user_id: int, folder_id: int | None) -> list[tuple]:
+        """自顶向下返回 (folder_id, name) 面包屑。
+
+        必须校验归属，否则任意登录用户可借 folder_id 枚举他人文件夹名。
+        同时保护三类脏数据：不存在的祖先（None）、已软删除的祖先、parent_id 成环。
+        """
         if folder_id is None:
             return []
-        items_rev = []
-        parent_id = folder_id
+
+        self.validate_ownership(user_id=user_id, folder_id=folder_id)
+
+        items_rev: list[tuple] = []
+        seen: set[int] = set()
+        parent_id: int | None = folder_id
 
         while parent_id is not None:
-            folder = self.session.exec(
-                select(Folder).where(parent_id == Folder.id)
-            ).first()
+            if parent_id in seen or len(items_rev) >= MAX_FOLDER_DEPTH:
+                security_logger.warning(
+                    f"folder ancestry aborted: user_id={user_id}, folder_id={folder_id}, "
+                    f"visited={len(items_rev)}, current={parent_id}"
+                )
+                raise BusinessException(code=status.HTTP_409_CONFLICT, message=FOLDER_ANCESTRY_INVALID_EXCEPTION_MESSAGE)
+            seen.add(parent_id)
+
+            folder = self.get_folder_by_id(parent_id)
+            if folder is None:
+                break
+
+            self.validate_ownership(user_id=user_id, folder_id=folder.id)
             items_rev.append((folder.id, folder.name))
             parent_id = folder.parent_id
+
         return items_rev[::-1]
 
     @transactional()
@@ -65,15 +89,21 @@ class FolderService(SoftDeleteService[Folder]):
         return self.get_subfolders(folder_id)
 
     def check_folder_belongs_to_user(self, folder_id: int, user_id: int) -> bool:
-        statement = select(Folder).where((folder_id == Folder.id) & (user_id == Folder.user_id))
+        statement = select(Folder).where(
+            (folder_id == Folder.id)
+            & (user_id == Folder.user_id)
+            & (Folder.is_deleted == False)
+        )
         return self.session.exec(statement).first() is not None
 
-    def validate_ownership(self, folder_id: int, user_id: int):
-        if not self.check_folder_belongs_to_user(folder_id, user_id):
+    def validate_ownership(self, user_id: int, folder_id: int):
+        if not self.check_folder_belongs_to_user(folder_id=folder_id, user_id=user_id):
             raise FolderNotBelongsToUserException(user_id=user_id, folder_id=folder_id)
 
-    def get_folder_by_id(self, folder_id: int) -> Folder:
-        return self.session.exec(select(Folder).where((folder_id == Folder.id) & (Folder.is_deleted == False))).first()
+    def get_folder_by_id(self, folder_id: int) -> Folder | None:
+        return self.session.exec(
+            select(Folder).where((folder_id == Folder.id) & (Folder.is_deleted == False))
+        ).first()
 
     def get_user_folder_data(self, folder_id: int, user_id: int):
         self.validate_ownership(folder_id=folder_id, user_id=user_id)

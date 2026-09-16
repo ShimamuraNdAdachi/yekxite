@@ -71,3 +71,5 @@ CALLBACK_PARAM_INVALID_EXCEPTION_MESSAGE: Final[str] = "invalid upload callback 
 PERMISSION_DENIED_EXCEPTION_MESSAGE: Final[str] = "permission denied"
 
 INVALID_PAGINATION_PARAMETERS_EXCEPTION_MESSAGE: Final[str] = "invalid pagination parameters"
+
+FOLDER_ANCESTRY_INVALID_EXCEPTION_MESSAGE: Final[str] = "folder ancestry is invalid or too deep"

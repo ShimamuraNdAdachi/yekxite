@@ -28,12 +28,14 @@ def create_folder(session: SessionDep, current_user: CurrentUser, folder_create:
 @router.get("/{folder_id}/items")
 def show_items(session: SessionDep, current_user: CurrentUser, folder_id: str):
     decoded_folder_id = None if folder_id == ROOT_FOLDER_NAME else decode_id_or_raise(folder_id)
+    folder_service = FolderService(session)
     bundle = DirectoryItemShow.get_folder_manifest(
-        folder_data=FolderService(session).get_user_subfolders(user_id=current_user.id,
-                                                               folder_id=decoded_folder_id),
+        folder_data=folder_service.get_user_subfolders(user_id=current_user.id,
+                                                        folder_id=decoded_folder_id),
         file_data=DriveFileService(session).get_user_drive_file_with_file_by_folder(folder_id=decoded_folder_id,
                                                                                     user_id=current_user.id),
-        breadcrumbs=FolderService(session).get_folder_path_breadcrumbs(decoded_folder_id)
+        breadcrumbs=folder_service.get_folder_path_breadcrumbs(user_id=current_user.id,
+                                                               folder_id=decoded_folder_id)
     )
 
     return ResultResponse.ok(
