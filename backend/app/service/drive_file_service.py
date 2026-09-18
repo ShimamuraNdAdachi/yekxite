@@ -7,6 +7,7 @@ from app.service.drive_file_share_service import DriveFileShareService
 from app.service.storage.storage_service import StorageService
 from app.entity.persistent.drive_file import DriveFile
 from app.entity.persistent.file import FileEntity
+from app.enum.drive_file_share_role import DriveFileShareRole
 from app.enum.storage_type import StorageType
 from app.db.decorators import transactional
 from app.schema.drive_file_with_file import DriveFileWithFile
@@ -19,15 +20,27 @@ class DriveFileService(SoftDeleteService[DriveFile]):
 
     @transactional()
     def mark_user_file_as_deleted(self, user_id: int, file_id: int) -> bool:
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        # 删除是写操作：仅 OWNER 可执行，EDITOR/VIEWER 只能读
+        DriveFileShareService(self.session).validate_ownership(
+            user_id=user_id,
+            drive_file_id=file_id,
+            required_roles=frozenset({DriveFileShareRole.OWNER}),
+        )
         return self.soft_delete(entity_id=file_id)
 
     def get_drive_file_by_id(self, file_id: int) -> DriveFile | None:
-        statement = select(DriveFile).where(file_id == DriveFile.id)
+        # 必须排除软删除记录：否则删除后仍能读取元数据并签发下载链接
+        statement = select(DriveFile).where(
+            (file_id == DriveFile.id) & (DriveFile.is_deleted == False)
+        )
         return self.session.exec(statement).first()
 
     def get_user_drive_file_with_file_by_id(self, user_id: int, file_id: int) -> DriveFileWithFile | None:
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        DriveFileShareService(self.session).validate_ownership(
+            user_id=user_id,
+            drive_file_id=file_id,
+            required_roles=frozenset({DriveFileShareRole.OWNER, DriveFileShareRole.EDITOR, DriveFileShareRole.VIEWER})
+        )
         drive_file = self.get_drive_file_by_id(file_id)
         if drive_file is None:
             return None
@@ -93,7 +106,11 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         return drive_resources
 
     def get_user_file_download_url(self, user_id: int, file_id: int) -> DownloadURL | None:
-        DriveFileShareService(self.session).validate_ownership(user_id=user_id, drive_file_id=file_id)
+        DriveFileShareService(self.session).validate_ownership(
+            user_id=user_id,
+            drive_file_id=file_id,
+            required_roles=frozenset({DriveFileShareRole.OWNER, DriveFileShareRole.EDITOR, DriveFileShareRole.VIEWER})
+        )
         drive_file = self.get_drive_file_by_id(file_id)
         if drive_file is None:
             return None
