@@ -22,6 +22,10 @@ from test.utils import register_and_login
 FOLDER_BASE = f"/{API_URL}/{V1_URL}/{DRIVE_URL}/{FOLDER_URL}"
 ROOT_FOLDER = "home"
 
+# 全部用例共享同一个 test.db：用一个远离真实自增区的 id 表示"不存在的祖先"，
+# 避免与其它用例创建的文件夹真实 id 撞号（撞号会变成真实的越权校验失败，而非缺失祖先）
+MISSING_FOLDER_ID = 2_000_000_000
+
 
 def _auth(token):
     return {"Authorization": f"Bearer {token}"}
@@ -183,7 +187,7 @@ class TestFolderBreadcrumbs:
         # 人为制造脏数据：把 L3 的 parent_id 指向一个不存在的文件夹
         db_session.exec(
             text("UPDATE folder SET parent_id = :p WHERE id = :i"),
-            params={"p": 999999, "i": decode_id(third["id"])},
+            params={"p": MISSING_FOLDER_ID, "i": decode_id(third["id"])},
         )
         db_session.commit()
 
@@ -196,7 +200,14 @@ class TestFolderBreadcrumbs:
         assert [c[0] for c in crumbs] == [decode_id(third["id"])]
 
     def test_parent_cycle_is_bounded(self, test_client, db_session):
-        """parent_id 成环必须有兜底，否则请求线程会一直自旋。"""
+        """parent_id 成环必须有兜底并明确报错，否则请求线程会一直自旋。
+
+        当前实现契约：检测到环或层级超过 MAX_FOLDER_DEPTH 时抛 409
+        BusinessException（FOLDER_ANCESTRY_INVALID_EXCEPTION_MESSAGE），
+        而不是静默返回一段截断的面包屑。
+        """
+        from app.exception.errors import BusinessException
+
         _, token = register_and_login(test_client)
         home, second, _ = self._build_nested(test_client, token)
         home_id, second_id = decode_id(home["id"]), decode_id(second["id"])
@@ -208,9 +219,8 @@ class TestFolderBreadcrumbs:
 
         owner = db_session.exec(select(Folder).where(Folder.id == home_id)).first()
 
-        crumbs = FolderService(db_session).get_folder_path_breadcrumbs(
-            user_id=owner.user_id, folder_id=home_id
-        )
-        ids = [c[0] for c in crumbs]
-        assert len(ids) == len(set(ids))   # 无重复
-        assert len(ids) <= 2               # 环被兜住，有限长度
+        with pytest.raises(BusinessException) as excinfo:
+            FolderService(db_session).get_folder_path_breadcrumbs(
+                user_id=owner.user_id, folder_id=home_id
+            )
+        assert excinfo.value.code == status.HTTP_409_CONFLICT
