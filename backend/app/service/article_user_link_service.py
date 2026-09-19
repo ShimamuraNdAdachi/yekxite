@@ -32,6 +32,9 @@ class ArticleUserLinkService(GenericService[ArticleUserLink]):
             ArticleUserLink.article_id == article_id
         )
         connection = self.session.exec(statement).first()
+        if connection is None:
+            # 没有归属关系时不是错误，交给调用方按"删除失败"处理，避免 None.id 抛 AttributeError
+            return False
         return self.delete_by_id(connection.id)
 
     def get_user_all_article_id(self, user_id: int):
