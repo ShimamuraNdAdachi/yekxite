@@ -8,6 +8,7 @@ from app.schema.request.article_create import ArticleCreate
 from app.schema.request.article_update import ArticleUpdate
 from app.service.common_service import SoftDeleteService
 from app.service.article_user_link_service import ArticleUserLinkService
+from app.service.pagination import normalize_pagination
 from app.db.decorators import transactional
 from app.exception.errors import ArticleNotBelongsToUserException, ArticleDeleteFailedException
 from app.utils.length_limit import ensure_valid_length
@@ -70,9 +71,9 @@ class ArticleService(SoftDeleteService[Article]):
             page: int = 1,
             page_size: int = 10
     ) -> tuple[list[ArticleRow], int]:
+        offset, limit = normalize_pagination(page, page_size)
         total = self.get_visible_count()
-        offset = (page - 1) * page_size
-        return self.get_visible(limit=page_size, offset=offset), total
+        return self.get_visible(limit=limit, offset=offset), total
 
     def list_all_visible_articles_with_truncated_content(
             self,
@@ -80,9 +81,9 @@ class ArticleService(SoftDeleteService[Article]):
             page_size: int = 10,
             content_max_length: int = PUBLIC_ARTICLE_CONTENT_MAX_LENGTH
     ) -> tuple[list[ArticleRow], int]:
+        offset, limit = normalize_pagination(page, page_size)
         total = self.get_visible_count()
-        offset = (page - 1) * page_size
-        article_rows = self.get_visible(limit=page_size, offset=offset)
+        article_rows = self.get_visible(limit=limit, offset=offset)
         return _truncate_article_content(article_rows, ensure_valid_length(content_max_length, upper_bound=PUBLIC_ARTICLE_CONTENT_MAX_LENGTH)), total
 
     def get_public_article_by_id(self, article_id: int) -> Article | None:
@@ -189,11 +190,11 @@ class ArticleService(SoftDeleteService[Article]):
             page_size: int = 10
     ) -> tuple[list[ArticleRow], int]:
         """分页返回用户名下的文章行"""
+        offset, limit = normalize_pagination(page, page_size)
         total = self.get_user_all_articles_count(user_id=user_id)
-        offset = (page - 1) * page_size
         return self.get_user_all_articles(
             user_id=user_id,
-            limit=page_size,
+            limit=limit,
             offset=offset
         ), total
     
@@ -204,11 +205,11 @@ class ArticleService(SoftDeleteService[Article]):
             page: int = 1,
             page_size: int = 10
     ) -> tuple[list[ArticleRow], int]:
+        offset, limit = normalize_pagination(page, page_size)
         total = self.get_user_all_articles_count(user_id=user_id)
-        offset = (page - 1) * page_size
         article_rows = self.get_user_all_articles(
             user_id=user_id,
-            limit=page_size,
+            limit=limit,
             offset=offset
         )
         return _truncate_article_content(article_rows, ensure_valid_length(content_max_length, upper_bound=PRIVATE_ARTICLE_CONTENT_MAX_LENGTH)), total

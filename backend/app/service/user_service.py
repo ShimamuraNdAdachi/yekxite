@@ -5,9 +5,9 @@ from sqlmodel import Session, select, func
 from app.entity.persistent.user import User
 from app.enum.role import Role
 from app.service.common_service import GenericService
+from app.service.pagination import normalize_pagination
 from app.db.decorators import transactional
-from app.constant.value.page import MAX_PAGE_SIZE
-from app.exception.errors import UserNotFoundException, InvalidPaginationParamsException
+from app.exception.errors import UserNotFoundException
 
 
 class UserService(GenericService[User]):
@@ -47,14 +47,8 @@ class UserService(GenericService[User]):
         return user
 
     def list_users(self, page: int = 1, page_size: int = 10) -> Sequence[User]:
-        if page < 1:
-            raise InvalidPaginationParamsException(detail=f"page must be >= 1, got {page}")
-        if page_size < 1 or page_size > MAX_PAGE_SIZE:
-            raise InvalidPaginationParamsException(
-                detail=f"page_size must be in [1, {MAX_PAGE_SIZE}], got {page_size}"
-            )
-        offset = (page - 1) * page_size
-        statement = select(User).offset(offset).limit(page_size)
+        offset, limit = normalize_pagination(page, page_size)
+        statement = select(User).offset(offset).limit(limit)
         rows = self.session.exec(statement).all()
         return rows
 

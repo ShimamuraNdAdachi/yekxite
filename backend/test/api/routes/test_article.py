@@ -14,10 +14,14 @@ from app.constant.url import (
     ARTICLE_PUBLIC_SHOW_URL,
 )
 from app.constant.value.article import PUBLIC_ARTICLE_CONTENT_MAX_LENGTH
+from app.constant.value.page import MAX_PAGE_SIZE
 from app.utils.id import decode_id
 from test.utils import register_and_login
 
 TEST_URL = f"/{API_URL}/{V1_URL}/{ARTICLE_URL}"
+
+# page_size 现在统一受 MAX_PAGE_SIZE 约束，取足够大的合法值以覆盖本 module 创建的文章
+FULL_PAGE = {"page_size": MAX_PAGE_SIZE}
 
 
 def _auth(token):
@@ -259,7 +263,7 @@ class TestListContentTruncation:
         _create_article(test_client, token, title="Truncate Me", content=long_content, is_visible=True)
 
         res = test_client.post(
-            f"{TEST_URL}/{ARTICLE_LIST_URL}", params={"content_max_length": 10, "page_size": 1000}
+            f"{TEST_URL}/{ARTICLE_LIST_URL}", params={"content_max_length": 10, **FULL_PAGE}
         )
         assert res.status_code == status.HTTP_200_OK
         mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Truncate Me")
@@ -286,7 +290,7 @@ class TestListContentTruncation:
         for bad_length in (0, -5):
             res = test_client.post(
                 f"{TEST_URL}/{ARTICLE_LIST_URL}",
-                params={"content_max_length": bad_length, "page_size": 1000},
+                params={"content_max_length": bad_length, **FULL_PAGE},
             )
             assert res.status_code == status.HTTP_200_OK, res.json()
             mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Zero Limit")
@@ -300,7 +304,7 @@ class TestListContentTruncation:
 
         res = test_client.post(
             f"{TEST_URL}/{ARTICLE_LIST_URL}",
-            params={"content_max_length": 10 ** 9, "page_size": 1000},
+            params={"content_max_length": 10 ** 9, **FULL_PAGE},
         )
         assert res.status_code == status.HTTP_200_OK, res.json()
         mine = next(a for a in res.json()["data"]["items"] if a["title"] == "Huge Limit")
