@@ -9,3 +9,7 @@ chunks_temp
 .claude
 .idea
 .pytest_cache
+# 测试/覆盖率与本地产物
+.coverage
+htmlcov/
+.uv-cache/

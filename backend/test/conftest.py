@@ -3,13 +3,29 @@ import re
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# 测试数据库隔离：必须在导入 app 之前设置，确保测试使用独立的 test.db
+# 测试数据库隔离：必须在导入 app 之前设置，确保测试使用独立的临时库
 # （Config 读取环境变量优先于 .env，此处覆盖 DATABASE_URL 避免污染 dev.db）
 # ---------------------------------------------------------------------------
-TEST_DB_FILE = Path(__file__).resolve().parent / "test.db"
+# 文件名带 pid：并发跑两次 pytest 时不会互相删除/争用同一个库文件
+TEST_DB_FILE = Path(__file__).resolve().parent / f"test-{os.getpid()}.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
-# 测试用固定加密密钥：避免测试依赖 .env，保证隔离与可重复
-os.environ["ARTICLE_ENCRYPTION_KEY"] = "test-only-article-encryption-key"
+
+# 测试所需的最小配置：全部使用占位值，使测试套件不依赖被 gitignore 的 backend/.env。
+# Configuration(BaseSettings) 缺少任意一项都会在导入期直接报错。
+_TEST_ENV = {
+    "ARTICLE_ENCRYPTION_KEY": "test-only-article-encryption-key",
+    # 长度 >= 32 字节：PyJWT 对 HS256 会警告短密钥（InsecureKeyLengthWarning）
+    "JWT_SECRET_KEY": "test-only-jwt-secret-key-at-least-32-bytes-long",
+    "ID_SECRET_SALT": "test-only-id-salt",
+    "OSS_ACCESS_KEY_ID": "test-only-oss-key-id",
+    "OSS_ACCESS_KEY_SECRET": "test-only-oss-key-secret",
+    "ROLE_ARN_FOR_OSS_UPLOAD": "acs:ram::test-only:role/test",
+    "OSS_REGION": "cn-test",
+    "OSS_BUCKET": "test-bucket",
+    "OSS_CALLBACK_URL": "http://testserver",
+}
+for _key, _value in _TEST_ENV.items():
+    os.environ.setdefault(_key, _value)
 
 # 每次测试会话前删除旧库，保证干净可重复的环境
 if TEST_DB_FILE.exists():
@@ -17,68 +33,23 @@ if TEST_DB_FILE.exists():
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi import status
 
 from main import app
-from app.constant.url import API_URL, V1_URL, AUTH_URL, SIGN_UP_URL, SIGN_IN_URL
-from test.utils import generate_real_username
 
 
 def pytest_collection_modifyitems(config, items):
-    # 核心：强制按 文件名 + 函数名数字 排序
+    """按「文件名 + 函数名中的数字」排序，保证 test_2 排在 test_10 之前。"""
+
     def sort_key(item):
-        # 拆分数字，实现 1<2<3<4
         return [int(s) if s.isdigit() else s for s in re.split(r'(\d+)', item.name)]
 
-    # 关键：对 同一个测试文件 的用例强行重新排序
     items.sort(key=sort_key)
-
-    # 打印验证（你已经看到这里是对的）
-    print("\n==== Final execution order ====")
-    for item in items:
-        print(item.name)
-
-
-# 额外加一层保险：强制pytest使用我们的排序
-@pytest.hookimpl(tryfirst=True)
-def pytest_collection_finish(session):
-    session.items.sort(key=lambda x: x.name)
 
 
 @pytest.fixture(scope="module")
 def test_client():
     with TestClient(app) as client:
         yield client
-
-
-def test_app_exists():
-    assert app is not None
-    assert hasattr(app, "router")
-
-
-@pytest.fixture
-def auth_token(test_client) -> str:
-    """提供一个已注册并登录的可用 Access Token"""
-    user_name = generate_real_username()
-    password = "TestPassword"
-
-    # 注册
-    reg_url = f"/{API_URL}/{V1_URL}/{AUTH_URL}/{SIGN_UP_URL}"
-    reg_res = test_client.post(reg_url, json={"user_name": user_name, "password": password})
-    assert reg_res.status_code == status.HTTP_201_CREATED, f"Fixture Setup: User registration failed,detail:{reg_res.json()}"
-
-    # 登录
-    login_url = f"/{API_URL}/{V1_URL}/{AUTH_URL}/{SIGN_IN_URL}"
-    login_res = test_client.post(login_url, json={"unique_identifier": user_name, "password": password})
-    assert login_res.status_code == status.HTTP_200_OK, "Fixture Setup: User login failed"
-
-    return login_res.json()["data"]["access_token"]
-
-
-@pytest.fixture
-def auth_headers(auth_token) -> dict:
-    """返回鉴权 Header"""
-    return {"Authorization": f"Bearer {auth_token}"}
 
 
 @pytest.fixture
@@ -90,11 +61,5 @@ def db_session():
     session = next(gen)
     try:
         yield session
-        session.commit()
     finally:
         session.close()
-
-
-def pytest_assertrepr_compare(config, op, left, right):
-    # 设置显示的最大长度，None 表示不限制
-    config._maxsize = None

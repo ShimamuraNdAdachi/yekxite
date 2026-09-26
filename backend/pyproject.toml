@@ -1,16 +1,17 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "yekxite backend (FastAPI + SQLModel)"
 requires-python = ">=3.14"
 license = "MIT"
-license-files = ["LICENSE"]
+# 说明：backend/ 下没有 README.md / LICENSE（二者在仓库根目录），
+# 因此不再声明 readme / license-files，否则 uv build 会因找不到文件而失败。
 dependencies = [
     "alibabacloud-credentials>=1.0.11",
     "alibabacloud-oss-v2>=1.3.2",
     "alibabacloud-sts20150401>=1.2.0",
     "alibabacloud-tea-openapi>=0.4.5",
+    "apscheduler>=3.11.3",
     "cryptography>=48.0.1",
     "email-validator>=2.3.0",
     "fastapi[standard]>=0.141.1",
@@ -30,6 +31,23 @@ dependencies = [
 [dependency-groups]
 dev = [
     "faker>=40.37.0",
-    "httpx2>=2.12.0",
     "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+# 测试库由 test/conftest.py 通过环境变量指向 test/test.db，这里只需要固定收集范围
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
 ]
