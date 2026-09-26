@@ -53,22 +53,21 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         })
 
     def get_drive_file_with_file_by_folder_id(self, folder_id: int) -> list[DriveFileWithFile]:
+        """单次 join 取回目录下的全部 (DriveFile, FileEntity)。
+
+        此前是对每个 drive_file 单独查一次 FileEntity（且在推导式的取值与 if 条件里
+        各查一次，等于每行两次查询），200 个文件会产生约 400 次往返。
+        """
+        rows = self.session.exec(
+            select(DriveFile, FileEntity)
+            .join(FileEntity, FileEntity.id == DriveFile.file_id)
+            .where(
+                (DriveFile.folder_id == folder_id) & (DriveFile.is_deleted == False)
+            )
+        ).all()
         return [
-            DriveFileWithFile.model_validate({
-                "drive": drive_file,
-                "file": self.session.exec(
-                    select(FileEntity).where(FileEntity.id == drive_file.file_id)
-                ).first()
-            })
-            for drive_file
-            in self.session.exec(
-                select(DriveFile).where(
-                    (DriveFile.folder_id == folder_id) & (DriveFile.is_deleted == False)
-                )
-            ).all()
-            if self.session.exec(
-                select(FileEntity).where(FileEntity.id == drive_file.file_id)
-            ).first() is not None
+            DriveFileWithFile.model_validate({"drive": drive_file, "file": file_entity})
+            for drive_file, file_entity in rows
         ]
 
     def get_user_drive_file_with_file_by_folder(
@@ -87,23 +86,31 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         if not drive_file_shares:
             return []
         drive_file_ids = [drive_file_share.drive_file_id for drive_file_share in drive_file_shares]
-        drive_resources = []
-        for drive_file_id in drive_file_ids:
-            statement1 = select(DriveFile).where(
-                (DriveFile.id == drive_file_id) & (DriveFile.folder_id == None) & (DriveFile.is_deleted == False)
+
+        # 两条聚合查询替代"每个 share 各查一次又一次"（原实现是 O(shares) 次往返）
+        drive_files = self.session.exec(
+            select(DriveFile).where(
+                DriveFile.id.in_(drive_file_ids),
+                DriveFile.folder_id == None,  # noqa: E711 - SQLModel 需要 == None 生成 IS NULL
+                DriveFile.is_deleted == False,
             )
-            drive_file = self.session.exec(statement1).first()
-            if drive_file is None:
-                continue
-            file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()
-            if file is not None:
-                drive_resources.append(
-                    DriveFileWithFile.model_validate({
-                        "drive": drive_file,
-                        "file": file
-                    })
-                )
-        return drive_resources
+        ).all()
+        if not drive_files:
+            return []
+
+        file_ids = [drive_file.file_id for drive_file in drive_files]
+        files_by_id = {
+            file_entity.id: file_entity
+            for file_entity in self.session.exec(
+                select(FileEntity).where(FileEntity.id.in_(file_ids))
+            ).all()
+        }
+
+        return [
+            DriveFileWithFile.model_validate({"drive": drive_file, "file": files_by_id[drive_file.file_id]})
+            for drive_file in drive_files
+            if drive_file.file_id in files_by_id
+        ]
 
     def get_user_file_download_url(self, user_id: int, file_id: int) -> DownloadURL | None:
         DriveFileShareService(self.session).validate_ownership(
