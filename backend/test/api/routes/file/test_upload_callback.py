@@ -99,20 +99,20 @@ class TestCallbackPersistsMetadata:
         file_entity = db_session.exec(
             select(FileEntity).where(FileEntity.uri.endswith(object_key))
         ).first()
-        assert file_entity is not None, "回调未落地 FileEntity"
+        assert file_entity is not None, "callback did not persist FileEntity"
         assert file_entity.size == 2048
         assert file_entity.hash == "a1" * 16
 
         drive_file = db_session.exec(
             select(DriveFile).where(DriveFile.file_id == file_entity.id)
         ).first()
-        assert drive_file is not None, "回调未落地 DriveFile"
+        assert drive_file is not None, "callback did not persist DriveFile"
         assert drive_file.is_deleted is False
 
         share = db_session.exec(
             select(DriveFileShare).where(DriveFileShare.drive_file_id == drive_file.id)
         ).first()
-        assert share is not None, "回调未落地 DriveFileShare"
+        assert share is not None, "callback did not persist DriveFileShare"
         assert share.role == DriveFileShareRole.OWNER
 
     def test_marks_task_completed(self, test_client, db_session, monkeypatch):

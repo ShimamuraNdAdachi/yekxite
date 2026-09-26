@@ -116,7 +116,7 @@ class TestProofSingleUse:
 
         _, token = register_and_login(test_client)
         challenge = _request_challenge(test_client, token, file_hash)
-        assert challenge is not None, "应命中秒传并返回挑战"
+        assert challenge is not None, "should hit instant upload and return a challenge"
 
         proof_hash = _compute_proof_hash(challenge["challenge_token"], challenge["length"])
 

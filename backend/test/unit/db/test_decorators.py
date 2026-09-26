@@ -58,7 +58,7 @@ class TestHandleDbErrorPreservesExceptionType:
         try:
             _FakeService(db_session).raise_domain_error()
         except Exception as exc:  # noqa: BLE001 - 断言的就是异常类型
-            assert not isinstance(exc, RuntimeError), f"异常被改写成 {type(exc).__name__}"
+            assert not isinstance(exc, RuntimeError), f"exception was rewritten as {type(exc).__name__}"
         else:
             pytest.fail("expected an exception")
 
@@ -144,6 +144,6 @@ class TestTransactionalRollback:
 
         db_session.expire_all()
         assert self._file_count(db_session) == files_before, (
-            "事务未回滚：finalize 失败后仍有残留的 file 行"
+            "transaction was not rolled back: file rows remain after finalize failure"
         )
 

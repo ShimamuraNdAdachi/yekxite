@@ -75,7 +75,7 @@ class TestPolicyContent:
         callback_conditions = [
             condition["callback"] for condition in policy["conditions"] if "callback" in condition
         ]
-        assert callback_conditions, "policy 缺少 callback 条件"
+        assert callback_conditions, "policy is missing the callback condition"
 
         # encode_oss_callback 产出 base64(JSON)，OSS 会解出回调地址与回调 body
         decoded = json.loads(base64.b64decode(callback_conditions[0]).decode())
@@ -103,7 +103,7 @@ class TestCredentialScope:
         data, _, now = signature
         cred = data["x_oss_credential"]
         parts = cred.split("/")
-        assert len(parts) == 5, f"credential 结构应为 akid/date/region/service/version，实际 {cred}"
+        assert len(parts) == 5, f"credential should be structured as akid/date/region/service/version, got {cred}"
         assert parts[0] == FAKE_STS["AccessKeyId"]
         assert parts[1] == now.strftime("%Y%m%d")
         assert parts[3] == "oss"
@@ -164,4 +164,4 @@ class TestUploadSignatureShape:
             "x-oss-security-token",
             "callback",
         ):
-            assert field in sig.form_data, f"表单缺少字段 {field}"
+            assert field in sig.form_data, f"form data is missing field {field}"

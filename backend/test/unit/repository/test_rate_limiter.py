@@ -82,11 +82,11 @@ class TestIdleKeyEviction:
         for index in range(interval):
             limiter.allow(f"new:{index}")
 
-        assert sweep_calls, "跨过 SWEEP_INTERVAL 边界未触发自动回收"
-        assert sum(sweep_calls) >= 10, f"自动扫描未回收旧批次：{sweep_calls}"
+        assert sweep_calls, "crossing the SWEEP_INTERVAL boundary did not trigger an automatic sweep"
+        assert sum(sweep_calls) >= 10, f"automatic sweep did not reclaim old batches: {sweep_calls}"
 
         remaining = set(limiter._events)
         assert not any(key.startswith("old:") for key in remaining), (
-            f"旧 key 未被回收：{[key for key in remaining if key.startswith('old:')]}"
+            f"old keys were not reclaimed: {[key for key in remaining if key.startswith('old:')]}"
         )
         assert all(key.startswith("new:") for key in remaining)

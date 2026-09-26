@@ -52,7 +52,7 @@ class TestEncapsulation:
         snapshot = repo.get_all()
         snapshot["injected"] = _Item(expired=False)
 
-        assert "injected" not in repo._store, "get_all 泄漏了内部字典"
+        assert "injected" not in repo._store, "get_all leaked the internal dict"
 
     def test_delete_many_ignores_missing_keys(self):
         repo = Repository()

@@ -94,7 +94,7 @@ class TestFolderListingQueries:
             resources = DriveFileService(db_session).get_drive_file_with_file_by_folder_id(folder_id)
 
         assert len(resources) == 5
-        assert counter.count == 1, f"目录列表应只发 1 次 join 查询，实际 {counter.count} 次"
+        assert counter.count == 1, f"folder listing should issue exactly 1 join query, got {counter.count}"
 
     def test_still_hides_soft_deleted(self, db_session):
         """优化不能破坏软删除过滤。"""
@@ -122,7 +122,7 @@ class TestRootListingQueries:
 
         assert len(resources) == 50
         # 固定 3 次：share 列表 + DriveFile 聚合 + FileEntity 聚合（与文件数无关）
-        assert counter.count == 3, f"根目录列表出现了 N+1：{counter.count} 次查询（50 个文件）"
+        assert counter.count == 3, f"root listing has N+1: {counter.count} queries (50 files)"
 
     def test_does_not_grow_with_file_count(self, db_session, monkeypatch):
         """核心断言：文件数放大 20 倍，查询数不变。"""
@@ -134,7 +134,7 @@ class TestRootListingQueries:
                 DriveFileService(db_session).get_user_root_drive_file_with_file(user_id)
             counts.append(counter.count)
 
-        assert counts[0] == counts[1], f"查询数随文件数增长：{counts}"
+        assert counts[0] == counts[1], f"query count grows with file count: {counts}"
 
     def test_drive_file_without_file_entity_is_skipped(self, db_session, monkeypatch):
         """孤儿 DriveFile（无对应 FileEntity）不应导致异常，也不应出现在结果里。"""
