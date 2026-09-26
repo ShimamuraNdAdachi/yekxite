@@ -118,7 +118,7 @@ export interface ArticlePrivate {
 }
 
 // ========== File Upload ==========
-/** 创建上传任务请求（backend/app/schema/request/oss_upload_task_request.py） */
+/** 创建上传任务请求（backend/app/schema/request/drive_file_upload_request.py） */
 export interface FileUploadBasicData {
   file_hash: string
   file_size: number
