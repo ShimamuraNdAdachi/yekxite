@@ -12,11 +12,17 @@ from app.core.config import Config
 
 public_key_hosts = Config.oss.public_key_hosts
 
+# 模块级缓存：OssService.verify_callback 每次回调都会新建 OssCallbackVerifier，
+# 缓存若挂在实例上则永远为空，等于每次回调都同步下载一次公钥。
+_PUBLIC_KEY_CACHE: dict[str, bytes] = {}
+
+
+def clear_public_key_cache() -> None:
+    """清空公钥缓存（测试用）。"""
+    _PUBLIC_KEY_CACHE.clear()
+
 
 class OssCallbackVerifier:
-    def __init__(self):
-        # 简单内存缓存
-        self._public_key_cache: dict[str, bytes] = {}
 
     async def verify(self, request) -> None:
         """
@@ -99,12 +105,14 @@ class OssCallbackVerifier:
 
     async def _load_public_key(self, url: str):
         """
-        下载（或读取缓存）OSS 公钥。
+        下载（或读取缓存）OSS 公钥，解析为公钥对象。
+
+        缓存跨请求复用（模块级），避免每次回调都发起一次 HTTPS 请求。
+        PEM 解析失败按验签失败处理（403），不要把 ValueError 漏成 500。
         """
 
-        if url in self._public_key_cache:
-            pem = self._public_key_cache[url]
-        else:
+        pem = _PUBLIC_KEY_CACHE.get(url)
+        if pem is None:
             async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
                 resp = await client.get(url)
 
@@ -115,10 +123,16 @@ class OssCallbackVerifier:
                 )
 
             pem = resp.content
+            _PUBLIC_KEY_CACHE[url] = pem
 
-            self._public_key_cache[url] = pem
-
-        return serialization.load_pem_public_key(pem)
+        try:
+            return serialization.load_pem_public_key(pem)
+        except (ValueError, TypeError):
+            # 内容不是合法 PEM（或被中间人替换）：按非法公钥拒绝，而不是抛 500
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Invalid OSS public key",
+            )
 
     @staticmethod
     async def _build_auth_string(request: Request) -> bytes:
