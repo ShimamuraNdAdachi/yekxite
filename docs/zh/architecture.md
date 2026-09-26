@@ -29,9 +29,14 @@ backend/app/
   entity/persistent/upload_task.py  # 上传会话（持久化，记录 2 小时过期时间，当前不强制）
   core/config.py                    # 全局配置（最大文件 50GB 等，读 config.yml/.env）
 web/src/
-  pages/DrivePage.tsx               # 云盘主页面（上传逻辑在此）
+  pages/DrivePage.tsx               # 云盘主页面（只做组合与交互）
+  hooks/useDirectory.ts             # 目录加载（可中止请求、防切换竞态）
+  hooks/useFileUpload.ts            # 上传流程（预校验 → MD5 → 秒传证明/直传）
+  hooks/useCurrentUser.ts           # 启动时加载当前用户信息
+  components/drive/                 # Breadcrumbs / FolderRow / FileRow / CreateFolderForm
   api/file.ts                       # 上传 API 封装
   utils/file.ts                     # 文件工具（MD5 计算、OSS 直传）
+  utils/http.ts                     # 错误文案提取与 401 判定
   types/index.ts                    # 全局类型定义
 ```
 

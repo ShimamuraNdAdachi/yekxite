@@ -18,8 +18,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
+      // 默认 node 环境；需要 DOM 的用例在文件顶部用 `// @vitest-environment jsdom` 单独声明
       environment: 'node',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.{ts,tsx}'],
     },
   }
 })

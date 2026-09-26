@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import client from './client'
-import { fileApi } from './file'
+import { fileApi, loadUploadConfig } from './file'
 
 vi.mock('./client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 
@@ -9,14 +9,20 @@ const post = client.post as unknown as Mock
 
 beforeEach(() => vi.clearAllMocks())
 
-describe('fileApi', () => {
-  it('getUploadConfig -> GET /drive/file/upload/config', async () => {
-    get.mockResolvedValue({ data: { chunk_size: 5, max_file_size: 100 } })
+describe('loadUploadConfig', () => {
+  it('GET /drive/file/upload/config，并缓存结果（重复调用只发一次请求）', async () => {
+    const config = { chunk_size: 5, max_file_size: 100, max_chunks: 1, allowed_types: [], disallowed_types: [] }
+    get.mockResolvedValue({ data: { success: true, data: config } })
 
-    await fileApi.getUploadConfig()
+    await expect(loadUploadConfig()).resolves.toEqual(config)
+    await expect(loadUploadConfig()).resolves.toEqual(config)
+
+    expect(get).toHaveBeenCalledTimes(1)
     expect(get).toHaveBeenCalledWith('/drive/file/upload/config')
   })
+})
 
+describe('fileApi', () => {
   it('createUploadTask -> POST /drive/file/upload/task', async () => {
     const payload = {
       file_hash: 'hash',
@@ -30,11 +36,12 @@ describe('fileApi', () => {
     expect(post).toHaveBeenCalledWith('/drive/file/upload/task', payload)
   })
 
-  it('getFileData -> GET /drive/file/get-data，file_id 走 query', async () => {
-    get.mockResolvedValue({ data: { id: 'f1', file_name: 'a.txt' } })
+  it('createUploadProof -> POST /drive/file/upload/proof', async () => {
+    const payload = { challenge_token: 't', proof_hash: 'h' }
+    post.mockResolvedValue({ data: { success: true, data: { instant: true } } })
 
-    await fileApi.getFileData('f1')
-    expect(get).toHaveBeenCalledWith('/drive/file/get-data', { params: { file_id: 'f1' } })
+    await fileApi.createUploadProof(payload)
+    expect(post).toHaveBeenCalledWith('/drive/file/upload/proof', payload)
   })
 
   it('getDownloadUrl -> GET /drive/file/download-url，file_id 走 query', async () => {

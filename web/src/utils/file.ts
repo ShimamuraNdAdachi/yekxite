@@ -5,7 +5,7 @@
  */
 
 import SparkMD5 from 'spark-md5'
-import type { UploadSignature } from '../types'
+import type { UploadConfig, UploadSignature } from '../types'
 
 /** 分块读取文件时的单块大小（5MB），避免大文件一次性载入内存 */
 const MD5_CHUNK_SIZE = 5 * 1024 * 1024
@@ -77,16 +77,47 @@ export class OssUploadError extends Error {
   }
 }
 
-/** 凭后端签发的 OSS 直传签名，将文件直接上传到 OSS */
+/**
+ * 上传前预校验（frontend-issues.md F13）：返回错误文案，通过则返回 null。
+ *
+ * 只做"提前拦截"，最终准入仍由服务端决定；config 为 null 时不做任何校验。
+ * 说明：`allowed_types` 暂不在前端强制 —— 后端 `/drive/file/upload/config` 目前返回占位白名单
+ * （["video/mp4","application/zip"]）且服务端并不校验，强制会挡住正常上传。
+ * 黑名单 `disallowed_types` 语义明确，配置非空时即生效。
+ */
+export function validateUploadFile(
+  file: { size: number; type: string },
+  config: UploadConfig | null,
+): string | null {
+  if (!config) return null
+
+  if (config.max_file_size > 0 && file.size > config.max_file_size) {
+    return `文件过大：${formatSize(file.size)}，超出上限 ${formatSize(config.max_file_size)}`
+  }
+
+  if (file.type && config.disallowed_types?.includes(file.type)) {
+    return `不支持的文件类型：${file.type}`
+  }
+
+  return null
+}
+
+/**
+ * 凭后端签发的 OSS 直传签名，将文件直接上传到 OSS。
+ *
+ * - strategy='put'：以原始字节 PUT，请求头由后端签发的 headers 提供
+ * - strategy='form' / 'multipart'：走 PostObject 表单，Content-Type 由浏览器按 boundary 生成
+ */
 export async function uploadToOss(signature: UploadSignature, file: Blob): Promise<void> {
-  const formData = buildOssUploadFormData(signature, file)
+  const body = signature.strategy === 'put' ? file : buildOssUploadFormData(signature, file)
 
   const res = await fetch(signature.upload_url, {
     method: signature.method,
-    body: formData,
+    headers: signature.headers,
+    body,
   })
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    throw new OssUploadError(res.status, body)
+    const responseBody = await res.text().catch(() => '')
+    throw new OssUploadError(res.status, responseBody)
   }
 }

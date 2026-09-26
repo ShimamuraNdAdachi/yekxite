@@ -29,9 +29,14 @@ backend/app/
   entity/persistent/upload_task.py  # upload session (persisted, records a 2-hour expiry; not enforced)
   core/config.py                    # global config (50GB max file etc., reads config.yml/.env)
 web/src/
-  pages/DrivePage.tsx               # drive main page (upload logic lives here)
+  pages/DrivePage.tsx               # drive main page (composition and interaction only)
+  hooks/useDirectory.ts             # directory loading (abortable, race-safe)
+  hooks/useFileUpload.ts            # upload flow (pre-check → MD5 → instant-upload proof / direct upload)
+  hooks/useCurrentUser.ts           # loads the current user at startup
+  components/drive/                 # Breadcrumbs / FolderRow / FileRow / CreateFolderForm
   api/file.ts                       # upload API wrapper
   utils/file.ts                     # file utilities (MD5 calculation, OSS direct upload)
+  utils/http.ts                     # error message extraction and 401 decision
   types/index.ts                    # global type definitions
 ```
 

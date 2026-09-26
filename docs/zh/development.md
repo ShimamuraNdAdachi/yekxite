@@ -18,5 +18,6 @@
 ## 注意事项
 
 - 测试文件在 `backend/test/`，用 Faker 生成测试数据，运行用 `uv run pytest`
+- 前端单测用 vitest，默认 node 环境；需要 DOM 的用例（hooks / 组件）在文件顶部加 `// @vitest-environment jsdom`（已装 jsdom 与 @testing-library/react），文件后缀用 `.test.tsx`
 - 前端 API 响应统一格式（详细在 `backend/app/schema/response/result_response.py`）：`{ success, message, data?, detail? }`
 - 接口前缀: `/api/v1/...`；完整接口见 [API 文档](api.md)

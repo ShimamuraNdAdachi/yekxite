@@ -2,30 +2,19 @@
  * pages/ProfilePage.tsx — 个人资料页（需登录）
  *
  * 展示当前登录用户的基本信息：用户名、昵称、邮箱、角色、注册时间等。
- * 如果 store 中已有用户数据则直接展示，否则通过 API 获取。
+ * 用户信息由 hooks/useCurrentUser 统一加载（应用启动时已发起请求），
+ * 这里只消费 store 状态并处理加载失败的重试（frontend-issues.md F1/F3）。
  */
 
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { userApi } from '../api/user'
 import { useAuthStore } from '../store/authStore'
+import { useCurrentUser } from '../hooks/useCurrentUser'
+import ErrorAlert from '../components/ErrorAlert'
+import Spinner from '../components/Spinner'
 
 export default function ProfilePage() {
-  const { user, setUser, isAuthenticated } = useAuthStore()
-  // 如果 store 中已有用户信息则直接使用，否则显示 loading
-  const [loading, setLoading] = useState(!user)
-
-  // 如果 store 中没有用户信息，从服务端获取
-  useEffect(() => {
-    if (user || !isAuthenticated) return
-    userApi
-      .getMe()
-      .then((res) => {
-        if (res.success && res.data) setUser(res.data)
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false))
-  }, [user, setUser, isAuthenticated])
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const { user, status, retry } = useCurrentUser()
 
   // 未登录提示
   if (!isAuthenticated) {
@@ -39,13 +28,18 @@ export default function ProfilePage() {
     )
   }
 
-  // 加载中
-  if (loading || !user) {
+  // 加载失败：给出可见提示与重试，而不是永远转圈
+  if (!user && status === 'error') {
     return (
-      <div className="flex justify-center py-20">
-        <div className="animate-spin h-8 w-8 border-4 border-purple-500 border-t-transparent rounded-full" />
+      <div className="max-w-xl mx-auto mt-8">
+        <ErrorAlert message="加载用户信息失败" onRetry={retry} />
       </div>
     )
+  }
+
+  // 加载中
+  if (!user) {
+    return <Spinner label="正在加载用户信息…" />
   }
 
   return (

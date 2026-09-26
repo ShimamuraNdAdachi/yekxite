@@ -18,5 +18,6 @@
 ## Notes
 
 - Tests live in `backend/test/` and use Faker to generate test data; run with `uv run pytest`
+- Frontend unit tests run on vitest with the node environment by default; DOM-based cases (hooks / components) declare `// @vitest-environment jsdom` at the top of the file (jsdom and @testing-library/react are installed) and use the `.test.tsx` suffix
 - The frontend API response follows a unified format (details in `backend/app/schema/response/result_response.py`): `{ success, message, data?, detail? }`
 - API prefix: `/api/v1/...`; see the [API reference](api.md) for the full list of endpoints

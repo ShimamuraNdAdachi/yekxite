@@ -66,11 +66,4 @@ describe('articleApi', () => {
       params: { content_max_length: 200, page: 1, page_size: 10 },
     })
   })
-
-  it('allId -> GET /article/all-id', async () => {
-    get.mockResolvedValue({ data: ['a', 'b'] })
-
-    await expect(articleApi.allId()).resolves.toEqual(['a', 'b'])
-    expect(get).toHaveBeenCalledWith('/article/all-id')
-  })
 })

@@ -8,7 +8,14 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { authApi } from '../api/auth'
+import { getErrorMessage } from '../utils/http'
+import ErrorAlert from '../components/ErrorAlert'
 
+/**
+ * 密码长度规则与服务端保持一致
+ * （backend/app/constant/value/auth.py 的 PASSWORD_MIN_LENGTH / PASSWORD_MAX_LENGTH），
+ * 页面提示不再出现"6-20"与服务端 3-20 不一致的情况（frontend-issues.md F16）。
+ */
 const PASSWORD_MIN_LENGTH = 3
 const PASSWORD_MAX_LENGTH = 20
 
@@ -54,10 +61,7 @@ export default function RegisterPage() {
         setError(res.message || 'Registration failed')
       }
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Registration failed'
-      setError(msg)
+      setError(getErrorMessage(err, 'Registration failed'))
     } finally {
       setLoading(false)
     }
@@ -68,38 +72,38 @@ export default function RegisterPage() {
       <h1 className="text-3xl font-bold text-center mb-8 text-gray-900">Register</h1>
       <form onSubmit={handleSubmit} className="bg-white p-8 rounded-xl shadow-sm border border-gray-200 space-y-5">
         {/* 错误提示 */}
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
-            {error}
-          </div>
-        )}
+        <ErrorAlert message={error} />
 
         {/* 用户名（必填） */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="register-username" className="block text-sm font-medium text-gray-700 mb-1">
             Username <span className="text-red-500">*</span>
           </label>
           <input
+            id="register-username"
             type="text"
             value={userName}
             onChange={(e) => setUserName(e.target.value)}
             className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
             placeholder="1-15 chars, start with letter"
+            autoComplete="username"
             required
           />
         </div>
 
         {/* 密码（必填） */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="register-password" className="block text-sm font-medium text-gray-700 mb-1">
             Password <span className="text-red-500">*</span>
           </label>
           <input
+            id="register-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
-            placeholder="6-20 characters"
+            placeholder={`${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} characters`}
+            autoComplete="new-password"
             required
           />
           {password.length > 0 && isWeakPassword(password) && (
@@ -109,8 +113,11 @@ export default function RegisterPage() {
 
         {/* 昵称（可选） */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Nickname</label>
+          <label htmlFor="register-nickname" className="block text-sm font-medium text-gray-700 mb-1">
+            Nickname
+          </label>
           <input
+            id="register-nickname"
             type="text"
             value={nickName}
             onChange={(e) => setNickName(e.target.value)}
@@ -121,13 +128,17 @@ export default function RegisterPage() {
 
         {/* 邮箱（可选） */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+          <label htmlFor="register-email" className="block text-sm font-medium text-gray-700 mb-1">
+            Email
+          </label>
           <input
+            id="register-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
             placeholder="Optional email address"
+            autoComplete="email"
           />
         </div>
 

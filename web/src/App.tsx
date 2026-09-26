@@ -10,6 +10,7 @@
 
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout'
+import NavigationBridge from './components/NavigationBridge'
 import ProtectedRoute from './components/ProtectedRoute'
 import RequireRole from './components/RequireRole'
 import HomePage from './pages/HomePage'
@@ -26,6 +27,8 @@ import NotFoundPage from './pages/NotFoundPage'
 export default function App() {
   return (
     <BrowserRouter>
+      {/* 把 useNavigate 暴露给 axios 拦截器，401 跳转不再整页重载 */}
+      <NavigationBridge />
       <Routes>
         {/* Layout 作为父路由，提供统一的页面框架（导航栏 + 内容区） */}
         <Route element={<Layout />}>

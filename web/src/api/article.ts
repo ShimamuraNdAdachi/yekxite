@@ -58,8 +58,4 @@ export const articleApi = {
         params: { content_max_length: contentMaxLength, page, page_size: pageSize },
       })
       .then((r) => r.data),
-
-  /** 获取当前用户所有文章的 ID 列表 */
-  allId: () =>
-    client.get<ApiResponse<string[]>>('/article/all-id').then((r) => r.data),
 }

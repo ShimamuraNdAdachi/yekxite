@@ -130,6 +130,8 @@ export interface FileUploadBasicData {
 export interface UploadConfig {
   chunk_size: number
   max_file_size: number
+  /** 大小单位，后端当前恒为 'B' */
+  size_units?: string
   max_chunks: number
   allowed_types: string[]
   disallowed_types: string[]
@@ -160,17 +162,6 @@ export interface UploadTaskResult {
   upload_id?: string
   signature?: UploadSignature
   challenge?: PossessionChallenge
-}
-
-/** 文件元数据（backend/app/schema/response/drive_file_show.py） */
-export interface DriveFileShow {
-  id: string // encrypted ID
-  file_name: string
-  file_size: number
-  file_info?: string | null
-  folder_id: string | null // encrypted ID
-  created_at: string
-  updated_at?: string
 }
 
 /** 目录列表中的文件项（backend/app/schema/response/drive_file_data_show.py） */
@@ -216,4 +207,14 @@ export interface DirectoryContent {
   folder_list?: FolderShow[]
   file_list?: FileDataShow[]
   breadcrumbs?: BreadcrumbItem[]
+}
+
+/** 目录内的条目类型 */
+export type DriveEntryKind = 'file' | 'folder'
+
+/** 待删除条目：kind 用于区分同一 id 数值可能撞车的文件与文件夹（frontend-issues.md F7） */
+export interface DriveDeleteTarget {
+  kind: DriveEntryKind
+  id: string // encrypted ID
+  name: string
 }

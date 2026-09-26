@@ -5,6 +5,9 @@
  * - 未登录：显示 Home / Login / Register
  * - 已登录：显示 Home / My Articles / Drive / 用户名 / Logout
  * - 当前页面高亮显示
+ *
+ * 状态订阅全部使用 selector（frontend-issues.md F12）：zustand v5 默认无浅比较，
+ * 取整个 store 会让 Navbar 在任何一次 store 写入时重渲染。
  */
 
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -21,7 +24,9 @@ const navItems: NavItem[] = [
 ]
 
 export default function Navbar() {
-  const { isAuthenticated, user, logout } = useAuthStore()
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const user = useAuthStore((s) => s.user)
+  const logout = useAuthStore((s) => s.logout)
   const location = useLocation()
   const navigate = useNavigate()
 

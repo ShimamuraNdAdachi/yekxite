@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildOssUploadFormData, computeFileMd5, formatSize, uploadToOss } from './file'
-import type { UploadSignature } from '../types'
+import {
+  buildOssUploadFormData,
+  computeFileMd5,
+  formatSize,
+  uploadToOss,
+  validateUploadFile,
+} from './file'
+import type { UploadConfig, UploadSignature } from '../types'
 
 const signature: UploadSignature = {
   upload_url: 'https://bucket.oss-cn-hangzhou.aliyuncs.com',
@@ -48,6 +54,35 @@ describe('buildOssUploadFormData', () => {
   })
 })
 
+describe('validateUploadFile', () => {
+  const config: UploadConfig = {
+    chunk_size: 5,
+    max_file_size: 1024,
+    max_chunks: 10,
+    allowed_types: ['video/mp4'],
+    disallowed_types: ['application/x-msdownload'],
+  }
+
+  it('配置缺失时不做任何校验', () => {
+    expect(validateUploadFile({ size: 10 ** 9, type: 'text/plain' }, null)).toBeNull()
+  })
+
+  it('超出大小上限时返回错误文案', () => {
+    expect(validateUploadFile({ size: 2048, type: 'text/plain' }, config)).toContain('文件过大')
+  })
+
+  it('命中黑名单类型时返回错误文案', () => {
+    expect(
+      validateUploadFile({ size: 10, type: 'application/x-msdownload' }, config),
+    ).toContain('不支持的文件类型')
+  })
+
+  it('allowed_types 不参与前端拦截，正常文件放行', () => {
+    // 后端当前返回的 allowed_types 是占位白名单，前端不做强制
+    expect(validateUploadFile({ size: 10, type: 'text/plain' }, config)).toBeNull()
+  })
+})
+
 describe('uploadToOss', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -62,6 +97,26 @@ describe('uploadToOss', () => {
     expect(url).toBe(signature.upload_url)
     expect(init.method).toBe('POST')
     expect(init.body).toBeInstanceOf(FormData)
+  })
+
+  it('strategy=put 时以原始字节 PUT 并带上签发的请求头', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    const putSignature: UploadSignature = {
+      ...signature,
+      method: 'PUT',
+      strategy: 'put',
+      headers: { 'x-oss-forbid-overwrite': 'true' },
+      form_data: {},
+    }
+    const file = new Blob(['x'])
+
+    await uploadToOss(putSignature, file)
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe(file)
+    expect(init.headers).toEqual({ 'x-oss-forbid-overwrite': 'true' })
   })
 
   it('非 2xx 响应抛出 OssUploadError 并携带状态码与错误体', async () => {
