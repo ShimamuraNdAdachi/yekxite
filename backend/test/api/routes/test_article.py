@@ -185,6 +185,13 @@ class TestDeleteArticle:
         assert res.status_code == status.HTTP_200_OK
         assert res.json()["success"] is True
 
+        # 断言副作用：软删除后 detail 不再返回，也不再出现在"我的文章"里
+        show = test_client.get(f"{TEST_URL}/{ARTICLE_GET_URL}", headers=_auth(token), params={"article_id": encoded})
+        assert show.json()["data"] is None
+
+        mine = test_client.get(f"{TEST_URL}/{ARTICLE_MY_LIST_URL}", headers=_auth(token))
+        assert "To Delete" not in [item["title"] for item in mine.json()["data"]["items"]]
+
     def test_delete_other_user_article_forbidden(self, test_client):
         _, token_a = register_and_login(test_client)
         data = _create_article(test_client, token_a, title="Mine")

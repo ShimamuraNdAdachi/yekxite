@@ -13,8 +13,10 @@ class TestParseStorageUri:
     def test_empty_object_key(self):
         assert parse_storage_uri("my-bucket/") == ("my-bucket", "")
 
-    @pytest.mark.parametrize("uri", ["", "/only-slash"])
-    def test_edge_cases(self, uri):
-        source, object_key = parse_storage_uri(uri)
-        assert isinstance(source, str)
-        assert isinstance(object_key, str)
+    @pytest.mark.parametrize("uri, expected", [
+        ("", ("", "")),
+        ("/only-slash", ("", "only-slash")),
+    ])
+    def test_edge_cases(self, uri, expected):
+        # 断言具体取值：只断言 isinstance(str) 对任何返回字符串的实现都会通过
+        assert parse_storage_uri(uri) == expected

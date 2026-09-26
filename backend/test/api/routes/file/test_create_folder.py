@@ -126,6 +126,11 @@ class TestDeleteFolder:
         assert res.status_code == status.HTTP_200_OK
         assert res.json()["success"] is True
 
+        # 断言副作用：删除后该文件夹不再出现在根目录列表里
+        listing = test_client.get(f"{FOLDER_BASE}/{ROOT_FOLDER}/items", headers=_auth(token))
+        names = [item["name"] for item in listing.json()["data"]["folder_list"]]
+        assert "to_delete" not in names
+
     def test_delete_other_user_folder_forbidden(self, test_client):
         _, token_a = register_and_login(test_client)
         folder = _create_folder(test_client, token_a, "a_folder")
