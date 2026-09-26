@@ -31,15 +31,19 @@ class Repository(BaseRepository, Generic[Key, Value]):
         for key in keys:
             self.delete(key)
 
-    def get_all(self) -> dict[str, Value]:
+    def get_all(self) -> dict[Key, Value]:
+        """返回当前有效数据的一份浅拷贝，避免调用方直接改写内部存储。"""
         self.clean_expires()
-        return self._store
+        return dict(self._store)
 
     def get_all_items(self) -> list[Value]:
+        # 与其它读取一致先清理过期项：否则过期 token 会被计入登录数、
+        # 甚至被选为"最早 token"去吊销。
+        self.clean_expires()
         return list(self._store.values())
 
     def clean_expires(self) -> int:
-        expires = [item for item in self._store.items() if item[1].is_expired()]
-        for expired in expires:
-            self.delete(expired[0])
+        expires = [key for key, item in self._store.items() if item.is_expired()]
+        for key in expires:
+            self.delete(key)
         return len(expires)
