@@ -13,3 +13,4 @@ chunks_temp
 .coverage
 htmlcov/
 .uv-cache/
+pytest-of-kkk
