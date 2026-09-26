@@ -23,7 +23,7 @@
   ```
 - **响应**:
   - 成功: `201 Created` - 返回用户信息
-  - 失败: `400 Bad Request` - 用户名已存在等
+  - 失败: `403 Forbidden` - 用户名或邮箱已存在
 
 ### 2. 用户登录
 - **接口**: `POST /api/v1/auth/sign-in`
@@ -37,7 +37,7 @@
   ```
 - **响应**:
   - 成功: `200 OK` - 返回 access_token 和 refresh_token
-  - 失败: `401 Unauthorized` - 认证失败
+  - 失败: `403 Forbidden` - 认证失败；`401 Unauthorized` - 令牌缺失/失效
 
 ### 3. 用户登出
 - **接口**: `POST /api/v1/auth/log-out`
@@ -93,13 +93,14 @@
 
 ### 1. 获取文章列表
 - **接口**: `POST /api/v1/article/list`
-- **描述**: 分页获取所有可见文章列表
+- **描述**: 分页获取所有可见文章列表（无需登录）
 - **查询参数**:
-  - `content_max_length` (可选): 内容最大长度限制，默认 100
+  - `content_max_length` (可选): 内容最大长度限制，默认 10000，超出上限时被夹到上限
   - `page` (可选): 页码，默认 1
   - `page_size` (可选): 每页条数，默认 10
 - **响应**:
   - 成功: `200 OK` - 返回 `{items, total, page, page_size}`
+  - 失败: `400 Bad Request` - `page` / `page_size` 越界（`page >= 1`，`1 <= page_size <= 100`）
 
 ### 2. 创建文章
 - **接口**: `POST /api/v1/article/create`
@@ -109,7 +110,7 @@
   ```json
   {
     "title": "string (1-100字符)",
-    "content": "string (可选，最大10000字符)",
+    "content": "string (可选，最大1000000字符)",
     "is_visible": "boolean"
   }
   ```
@@ -133,14 +134,16 @@
 - **请求参数**:
   ```json
   {
+    "id": "string (必填，文章加密ID)",
     "title": "string (1-100字符)",
-    "content": "string (可选，最大10000字符)",
+    "content": "string (可选，最大1000000字符)",
     "is_visible": "boolean"
   }
   ```
 - **响应**:
   - 成功: `200 OK` - 返回修改后的文章信息
   - 失败: `403 Forbidden` - 无权限或文章不存在
+  - 失败: `422 Unprocessable Entity` - 缺少 `id` 或文章ID非法
 
 ### 5. 查看用户文章
 - **接口**: `GET /api/v1/article/show`
@@ -150,15 +153,14 @@
   - `article_id`: 文章ID (字符串)
 - **响应**:
   - 成功: `200 OK` - 返回文章详细信息
-  - 失败: `404 Not Found` - 文章不存在或无权访问
-  - 
+  - 失败: `403 Forbidden` - 文章不属于当前用户；`422` - 文章ID非法
+
 ### 6. 获取当前用户所有文章ID
 - **接口**: `GET /api/v1/article/all-id`
 - **描述**: 获取当前用户所有文章的id
 - **认证**: 需要 Bearer Token
 - **响应**:
   - 成功: `200 OK` - 返回文章ID
-  - 失败: `404 Not Found`
 
 ### 7. 获取当前用户所有截断文章
 - **接口**: `GET /api/v1/article/my-articles`
@@ -170,7 +172,7 @@
   - `page_size` (可选): 每页条数，默认 10
 - **响应**:
   - 成功: `200 OK` - 返回 `{items, total, page, page_size}`
-  - 失败: `404 Not Found`
+  - 失败: `400 Bad Request` - `page` / `page_size` 越界（`page >= 1`，`1 <= page_size <= 100`）
 
 ### 8. 查看公开文章详情
 - **接口**: `GET /api/v1/article/public-show`
@@ -188,19 +190,21 @@
 - **接口**: `GET /api/v1/drive/file/get-data`
 - **描述**: 获取文件元数据
 - **认证**: 需要 Bearer Token
-- **路径参数**:
-  - `folder_id`: 文件夹的加密ID
+- **查询参数**:
+  - `file_id`: 文件的加密ID
 - **响应**:
-  - 成功: `200 OK` - 返回文件元数据
+  - 成功: `200 OK` - 返回文件元数据；已软删除的文件返回 `data` 为 `null`
+  - 失败: `403 Forbidden` - 文件不属于当前用户
 
 ### 2. 删除文件
 - **接口**: `GET /api/v1/drive/file/delete`
-- **描述**: 删除文件
+- **描述**: 软删除文件（仅 OWNER 可执行）
 - **认证**: 需要 Bearer Token
-- **路径参数**:
-  - `folder_id`: 文件夹的加密ID
+- **查询参数**:
+  - `file_id`: 文件的加密ID
 - **响应**:
-  - 成功: `200 OK` - 返回bool
+  - 成功: `200 OK` - 操作结果在 `success` 字段，`data` 为 `null`
+  - 失败: `403 Forbidden` - 非 OWNER 或文件不属于当前用户
 
 ### 3. 获取文件下载链接
 - **接口**: `GET /api/v1/drive/file/download-url`
@@ -210,6 +214,7 @@
   - `file_id`: 文件的加密ID
 - **响应**:
   - 成功: `200 OK` - 返回 `{url, method, expires_at}`
+  - 失败: `403 Forbidden` - 文件不属于当前用户
 
 ---
 
@@ -217,9 +222,9 @@
 
 ### 1. 获取上传配置
 - **接口**: `GET /api/v1/drive/file/upload/config`
-- **描述**: 获取文件上传配置信息
+- **描述**: 获取文件上传配置信息（`allowed_types` / `disallowed_types` 目前为占位值，后端未强制校验）
 - **响应**:
-  - 成功: `200 OK` - 返回分片大小、最大文件大小、允许的文件类型等配置
+  - 成功: `200 OK` - 返回最大文件大小、分片大小、允许的文件类型等配置
 
 ### 2. 创建上传任务
 - **接口**: `POST /api/v1/drive/file/upload/task`
@@ -238,6 +243,9 @@
 - **响应**:
   - 未命中已有内容: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": {...} }`
   - 命中已有内容: `200 OK` - `data` 为 `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
+  - 失败: `400 Bad Request` - 文件名非法或 `file_size` 超出 `0-50GB`
+  - 失败: `403 Forbidden` - `parent_folder_id` 不属于当前用户
+  - 失败: `429 Too Many Requests` - 秒传命中过于频繁（疑似哈希探测）
 
 ### 3. 提交秒传持有证明
 - **接口**: `POST /api/v1/drive/file/upload/proof`
@@ -254,35 +262,10 @@
   - 成功: `200 OK` - `data` 为 `{ "instant": true }`
   - 失败: `403 Forbidden` - 持有证明校验失败
 
-### 4. 上传分片文件
-- **接口**: `POST /api/v1/drive/file/upload/chunk`
-- **描述**: 上传单个文件分片
-- **认证**: 需要 Bearer Token
-- **表单参数**:
-  - `upload_id`: 上传会话ID
-  - `chunk_hash`: 分片哈希
-  - `chunk`: 分片文件数据
-- **响应**:
-  - 成功: `200 OK` - 分片上传成功消息
-
-### 5. 上传单个文件
-- **接口**: `POST /api/v1/drive/file/upload/single`
-- **描述**: 上传单个完整文件（小文件）
-- **认证**: 需要 Bearer Token
-- **表单参数**:
-  - `upload_id`: 上传会话ID
-  - `file`: 文件数据
-- **响应**:
-  - 成功: `200 OK` - 文件上传成功消息
-
-### 6. 合并分片文件
-- **接口**: `POST /api/v1/drive/file/upload/complete`
-- **描述**: 合并所有分片为完整文件
-- **认证**: 需要 Bearer Token
-- **查询参数**:
-  - `upload_id`: 上传会话ID
-- **响应**:
-  - 成功: `200 OK` - 文件合并成功消息
+> 上传只有以上三步：客户端拿到 `signature` 后用 OSS PostObject 表单**整体直传**对象存储，
+> 文件字节不经过后端；上传完成后由 OSS 回调后端落地元数据。
+> 历史版本存在过分片上传接口（`upload/chunk`、`upload/single`、`upload/complete`），现已移除，
+> 请求这些路径会返回 `404`。
 
 ---
 
@@ -314,9 +297,12 @@
 - `200 OK` - 请求成功
 - `201 Created` - 资源创建成功
 - `400 Bad Request` - 请求参数错误
-- `401 Unauthorized` - 未认证或认证失败
-- `403 Forbidden` - 权限不足
+- `401 Unauthorized` - 未认证或令牌失效
+- `403 Forbidden` - 权限不足（含登录失败、资源不属于当前用户）
 - `404 Not Found` - 资源不存在
+- `409 Conflict` - 状态冲突（如文件夹祖先链成环）
+- `422 Unprocessable Entity` - 参数格式/加密ID非法
+- `429 Too Many Requests` - 触发限流（如秒传命中过于频繁）
 - `500 Internal Server Error` - 服务器内部错误
 
 ## 认证方式
@@ -344,34 +330,56 @@ Authorization: Bearer {access_token}
 
 ### 2. 获取文件夹内容
 - **接口**: `GET /api/v1/drive/folder/{folder_id}/items`
-- **描述**: 获取指定文件夹的内容（子文件夹和文件）
+- **描述**: 获取指定文件夹的内容（子文件夹和文件）；根目录用哨兵值 `home` 代替嵌套 ID
 - **认证**: 需要 Bearer Token
 - **路径参数**:
-  - `folder_id`: 文件夹的加密ID
+  - `folder_id`: 文件夹的加密ID，或根目录哨兵 `home`
 - **响应**:
   - 成功: `200 OK` - 返回文件夹内容列表，包含子文件夹、文件和面包屑导航
+  - 失败: `403 Forbidden` - 文件夹不属于当前用户
+  - 失败: `422 Unprocessable Entity` - 文件夹ID非法
 
 ### 3. 获取文件夹元数据
 - **接口**: `GET /api/v1/drive/folder/get-data`
 - **描述**: 获取指定文件夹的元数据
 - **认证**: 需要 Bearer Token
-- **路径参数**:
+- **查询参数**:
   - `folder_id`: 文件夹的加密ID
 - **响应**:
   - 成功: `200 OK` - 返回文件夹元数据
+  - 失败: `403 Forbidden` - 文件夹不属于当前用户
 
 ### 4. 删除文件夹
 - **接口**: `GET /api/v1/drive/folder/delete`
-- **描述**: 删除指定文件夹
+- **描述**: 软删除指定文件夹（仅所有者可执行）
 - **认证**: 需要 Bearer Token
-- **路径参数**:
+- **查询参数**:
   - `folder_id`: 文件夹的加密ID
 - **响应**:
-  - 成功: `200 OK` - 返回bool
+  - 成功: `200 OK` - 操作结果在 `success` 字段，`data` 为 `null`
+  - 失败: `403 Forbidden` - 文件夹不属于当前用户
+
+---
+
+## OSS 回调模块 (Callback)
+
+### 1. 上传回调
+- **接口**: `POST /api/v1/callback`
+- **描述**: OSS 上传完成后的回调入口；**不需要 Bearer Token**，改为校验 OSS 的 `Authorization` 与 `x-oss-pub-key-url` 签名
+- **表单参数**（`application/x-www-form-urlencoded`）:
+  - `object`: 对象 key（注册上传任务时签发的 `object_key`）
+  - `size`: 文件字节数，必须与注册任务时一致
+- **响应**:
+  - 成功: `200 OK` - 落地 FileEntity，并按 `task.scene` 走场景处理器（云盘：DriveFile + DriveFileShare owner）
+  - 失败: `400 Bad Request` - 缺少必填字段或 size 非数字/与任务不一致
+  - 失败: `403 Forbidden` - 验签失败，或找不到对应上传任务
+- **幂等性**: 同一 `object` 重复回调只会落地一次（任务已是 COMPLETED 时直接返回成功）
+
 ---
 
 ## 文件上传限制
 
-- 支持分片上传，适合大文件
-- 允许的文件类型：video/mp4, application/zip
-- 分片大小和最大文件大小通过配置接口获取
+- 客户端将整个文件通过 OSS PostObject 表单直传到对象存储，**不做分片上传**
+- 允许的文件类型：video/mp4, application/zip（该列表目前仅为约定值，后端未强制校验）
+- 单文件最大 50GB、分片大小等参数通过上传配置接口获取（`max_chunks` 为历史遗留字段，当前无实际作用）
+- 秒传去重：上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象

@@ -25,7 +25,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   ```
 - **Response**:
   - Success: `201 Created` - returns the user info
-  - Failure: `400 Bad Request` - username already exists, etc.
+  - Failure: `403 Forbidden` - username or email already exists
 
 ### 2. User Sign-in
 
@@ -40,7 +40,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   ```
 - **Response**:
   - Success: `200 OK` - returns `access_token` and `refresh_token`
-  - Failure: `401 Unauthorized` - authentication failed
+  - Failure: `403 Forbidden` - authentication failed; `401 Unauthorized` - missing/expired token
 
 ### 3. User Log-out
 
@@ -101,13 +101,14 @@ This is a FastAPI-based web application that provides user authentication, artic
 ### 1. List Articles
 
 - **Endpoint**: `POST /api/v1/article/list`
-- **Description**: Paginated list of all visible articles
+- **Description**: Paginated list of all visible articles (no auth required)
 - **Query Parameters**:
-  - `content_max_length` (optional): max content length, default `100`
+  - `content_max_length` (optional): max content length, default `10000`, clamped to the upper bound
   - `page` (optional): page number, default `1`
   - `page_size` (optional): items per page, default `10`
 - **Response**:
   - Success: `200 OK` - returns `{items, total, page, page_size}`
+  - Failure: `400 Bad Request` - `page` / `page_size` out of range (`page >= 1`, `1 <= page_size <= 100`)
 
 ### 2. Create Article
 
@@ -118,7 +119,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   ```json
   {
     "title": "string (1-100 chars)",
-    "content": "string (optional, max 10000 chars)",
+    "content": "string (optional, max 1000000 chars)",
     "is_visible": "boolean"
   }
   ```
@@ -144,14 +145,16 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Request Body**:
   ```json
   {
+    "id": "string (required, the article's encrypted ID)",
     "title": "string (1-100 chars)",
-    "content": "string (optional, max 10000 chars)",
+    "content": "string (optional, max 1000000 chars)",
     "is_visible": "boolean"
   }
   ```
 - **Response**:
   - Success: `200 OK` - returns the updated article info
   - Failure: `403 Forbidden` - no permission or article does not exist
+  - Failure: `422 Unprocessable Entity` - missing `id` or invalid article ID
 
 ### 5. Get User Article
 
@@ -162,7 +165,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   - `article_id`: article ID (string)
 - **Response**:
   - Success: `200 OK` - returns the article details
-  - Failure: `404 Not Found` - article does not exist or no access
+  - Failure: `403 Forbidden` - the article does not belong to the current user; `422` - invalid article ID
 
 ### 6. Get All Article IDs of Current User
 
@@ -171,7 +174,6 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Auth**: Requires Bearer Token
 - **Response**:
   - Success: `200 OK` - returns article IDs
-  - Failure: `404 Not Found`
 
 ### 7. Get All Truncated Articles of Current User
 
@@ -184,7 +186,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   - `page_size` (optional): items per page, default `10`
 - **Response**:
   - Success: `200 OK` - returns `{items, total, page, page_size}`
-  - Failure: `404 Not Found`
+  - Failure: `400 Bad Request` - `page` / `page_size` out of range (`page >= 1`, `1 <= page_size <= 100`)
 
 ### 8. View Public Article Details
 
@@ -205,20 +207,22 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `GET /api/v1/drive/file/get-data`
 - **Description**: Get file metadata
 - **Auth**: Requires Bearer Token
-- **Path Parameters**:
-  - `folder_id`: the folder's encrypted ID
+- **Query Parameters**:
+  - `file_id`: the file's encrypted ID
 - **Response**:
-  - Success: `200 OK` - returns file metadata
+  - Success: `200 OK` - returns file metadata; a soft-deleted file returns `data: null`
+  - Failure: `403 Forbidden` - the file does not belong to the current user
 
 ### 2. Delete File
 
 - **Endpoint**: `GET /api/v1/drive/file/delete`
-- **Description**: Delete a file
+- **Description**: Soft-delete a file (OWNER only)
 - **Auth**: Requires Bearer Token
-- **Path Parameters**:
-  - `folder_id`: the folder's encrypted ID
+- **Query Parameters**:
+  - `file_id`: the file's encrypted ID
 - **Response**:
-  - Success: `200 OK` - returns a boolean
+  - Success: `200 OK` - the outcome is in `success`; `data` is `null`
+  - Failure: `403 Forbidden` - not the OWNER, or the file does not belong to the current user
 
 ### 3. Get File Download URL
 
@@ -229,6 +233,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   - `file_id`: the file's encrypted ID
 - **Response**:
   - Success: `200 OK` - returns `{url, method, expires_at}`
+  - Failure: `403 Forbidden` - the file does not belong to the current user
 
 ---
 
@@ -259,6 +264,9 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Response**:
   - No matching content: `200 OK` - `data` is `{ "upload_id": ..., "signature": {...} }`
   - Matching content: `200 OK` - `data` is `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
+  - Failure: `400 Bad Request` - invalid file name, or `file_size` outside `0-50GB`
+  - Failure: `403 Forbidden` - `parent_folder_id` does not belong to the current user
+  - Failure: `429 Too Many Requests` - too many instant-upload hits (likely hash probing)
 
 ### 3. Submit Instant-upload Proof
 
@@ -276,38 +284,10 @@ This is a FastAPI-based web application that provides user authentication, artic
   - Success: `200 OK` - `data` is `{ "instant": true }`
   - Failure: `403 Forbidden` - possession proof verification failed
 
-### 4. Upload File Chunk
-
-- **Endpoint**: `POST /api/v1/drive/file/upload/chunk`
-- **Description**: Upload a single file chunk
-- **Auth**: Requires Bearer Token
-- **Form Parameters**:
-  - `upload_id`: upload session ID
-  - `chunk_hash`: chunk hash
-  - `chunk`: chunk file data
-- **Response**:
-  - Success: `200 OK` - chunk upload success message
-
-### 5. Upload Single File
-
-- **Endpoint**: `POST /api/v1/drive/file/upload/single`
-- **Description**: Upload a single complete file (small files)
-- **Auth**: Requires Bearer Token
-- **Form Parameters**:
-  - `upload_id`: upload session ID
-  - `file`: file data
-- **Response**:
-  - Success: `200 OK` - file upload success message
-
-### 6. Complete Multipart Upload
-
-- **Endpoint**: `POST /api/v1/drive/file/upload/complete`
-- **Description**: Merge all chunks into a complete file
-- **Auth**: Requires Bearer Token
-- **Query Parameters**:
-  - `upload_id`: upload session ID
-- **Response**:
-  - Success: `200 OK` - file merge success message
+> Uploading is these three steps only: the client uses the returned `signature` to POST the **whole file**
+> directly to object storage; file bytes never pass through the backend. OSS then calls back to persist metadata.
+> Earlier versions exposed chunked-upload endpoints (`upload/chunk`, `upload/single`, `upload/complete`);
+> they have been removed and now return `404`.
 
 ---
 
@@ -340,9 +320,12 @@ All endpoints use the following unified response format:
 - `200 OK` - request succeeded
 - `201 Created` - resource created
 - `400 Bad Request` - invalid request parameters
-- `401 Unauthorized` - not authenticated or authentication failed
-- `403 Forbidden` - insufficient permissions
+- `401 Unauthorized` - not authenticated or token expired
+- `403 Forbidden` - insufficient permissions (includes failed sign-in and resources not owned by the caller)
 - `404 Not Found` - resource does not exist
+- `409 Conflict` - conflicting state (e.g. a folder ancestry cycle)
+- `422 Unprocessable Entity` - malformed parameter or encrypted ID
+- `429 Too Many Requests` - rate limited (e.g. too many instant-upload hits)
 - `500 Internal Server Error` - internal server error
 
 ## Authentication
@@ -373,37 +356,59 @@ Authorization: Bearer {access_token}
 ### 2. Get Folder Contents
 
 - **Endpoint**: `GET /api/v1/drive/folder/{folder_id}/items`
-- **Description**: Get the contents of a folder (subfolders and files)
+- **Description**: Get the contents of a folder (subfolders and files); use the sentinel `home` for the root folder
 - **Auth**: Requires Bearer Token
 - **Path Parameters**:
-  - `folder_id`: the folder's encrypted ID
+  - `folder_id`: the folder's encrypted ID, or the root sentinel `home`
 - **Response**:
   - Success: `200 OK` - returns the folder content list, including subfolders, files, and breadcrumb navigation
+  - Failure: `403 Forbidden` - the folder does not belong to the current user
+  - Failure: `422 Unprocessable Entity` - invalid folder ID
 
 ### 3. Get Folder Metadata
 
 - **Endpoint**: `GET /api/v1/drive/folder/get-data`
 - **Description**: Get the metadata of a folder
 - **Auth**: Requires Bearer Token
-- **Path Parameters**:
+- **Query Parameters**:
   - `folder_id`: the folder's encrypted ID
 - **Response**:
   - Success: `200 OK` - returns folder metadata
+  - Failure: `403 Forbidden` - the folder does not belong to the current user
 
 ### 4. Delete Folder
 
 - **Endpoint**: `GET /api/v1/drive/folder/delete`
-- **Description**: Delete a folder
+- **Description**: Soft-delete a folder (owner only)
 - **Auth**: Requires Bearer Token
-- **Path Parameters**:
+- **Query Parameters**:
   - `folder_id`: the folder's encrypted ID
 - **Response**:
-  - Success: `200 OK` - returns a boolean
+  - Success: `200 OK` - the outcome is in `success`; `data` is `null`
+  - Failure: `403 Forbidden` - the folder does not belong to the current user
+
+---
+
+## Callback Module
+
+### 1. Upload Callback
+
+- **Endpoint**: `POST /api/v1/callback`
+- **Description**: OSS upload-completion callback. **No Bearer token** — authenticity comes from OSS's `Authorization` and `x-oss-pub-key-url` signature headers
+- **Form Parameters** (`application/x-www-form-urlencoded`):
+  - `object`: the object key issued when the upload task was registered
+  - `size`: file size in bytes, must match the registered task
+- **Response**:
+  - Success: `200 OK` - persists the FileEntity and runs the scene handler for `task.scene` (drive: DriveFile + DriveFileShare owner)
+  - Failure: `400 Bad Request` - missing required field, or non-numeric / mismatched size
+  - Failure: `403 Forbidden` - signature verification failed, or no matching upload task
+- **Idempotency**: repeating a callback for the same `object` persists only once (an already-COMPLETED task returns success immediately)
 
 ---
 
 ## File Upload Limits
 
-- Supports multipart (chunked) upload, suitable for large files
-- Allowed file types: `video/mp4`, `application/zip`
-- Chunk size and max file size are obtained via the config endpoint
+- The client POSTs the **whole file** to object storage via the OSS PostObject form — there is no chunked upload
+- Allowed file types: `video/mp4`, `application/zip` (advisory only; not enforced by the backend)
+- Max file size (50GB) and chunk size come from the config endpoint (`max_chunks` is a legacy field with no effect)
+- Instant upload (dedup): the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused

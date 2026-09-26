@@ -26,8 +26,8 @@ backend/app/
   service/upload_callback_service.py    # OSS 回调入口（统一走通用服务，按 task.scene 落地）
   service/upload_task_service.py        # 上传会话状态机
   service/storage/                  # 存储 facade（OSS / 数据库 backend）
-  entity/persistent/upload_task.py  # 上传会话（持久化，2 小时过期）
-  core/config.py                    # 全局配置（分片 5MB、最大文件 50GB，读 config.yml/.env）
+  entity/persistent/upload_task.py  # 上传会话（持久化，记录 2 小时过期时间，当前不强制）
+  core/config.py                    # 全局配置（最大文件 50GB 等，读 config.yml/.env）
 web/src/
   pages/DrivePage.tsx               # 云盘主页面（上传逻辑在此）
   api/file.ts                       # 上传 API 封装

@@ -19,7 +19,7 @@
 - `backend/app/constant/` url / message / value 常量
 - `backend/app/enum/` 枚举；`backend/app/exception/` 异常；`backend/app/utils/` 工具
 - `web/src/api/` API 封装；`web/src/pages/` 页面；`web/src/store/` zustand；`web/src/types/` 类型
-- 完整说明见 `docs/architecture.md`
+- 完整说明见 `docs/zh/architecture.md`
 
 ## 代码习惯（后端）
 - 分层: route → service → entity/schema；service 直接写 SQLModel `select`，不走 repository（repository 只用于内存存储）
@@ -27,8 +27,8 @@
 - 统一响应 `ResultResponse`（`JSONResponse` 子类），字段 `{ success, message, data, detail }`：
   - 原始数据用 `ResultResponse(status_code=..., data=...)`
   - Pydantic 模型用 `ResultResponse.from_pydantic_object(status_code=..., data=...)`
-- 路由处理函数用 keyword-only 参数 `*,`；注入 `session: SessionDep`、`current_user: CurrentUser`（定义在 `api/deps.py`）
-- ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；在 API 边界自动加解密——路径/查询参数、请求体字段标注 `SecretID` 即自动解密为 `int`，响应字段标注 `SecretID` 由序列化器自动加密；service 全程只收 `int`（根目录哨兵 `ROOT_FOLDER_NAME` 在 route 转换为 `None`）
+- 路由处理函数多数使用 keyword-only 参数 `*,`；`drive/file/file.py` 与 `drive/folder/folder.py` 下若干路由仍是普通位置参数（未统一）
+- ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；在 API 边界自动加解密——路径/查询参数、请求体字段标注 `SecretID` 即自动解密为 `int`；**响应字段标注 `SecretIDOut`**（`SecretID` 只接受字符串输入，不能用于出参），由序列化器自动加密；service 全程只收 `int`（根目录哨兵 `ROOT_FOLDER_NAME` 在 route 转换为 `None`）
 - service 构造器收 `session`；写操作加 `@transactional()`（自动 commit/rollback + refresh，见 `db/decorators.py`）；可继承 `SoftDeleteService[Entity]` 获得 create/soft_delete/update_by_id/get_by_id
 - 异常：`exception/errors.py` 自定义层级（`ApplicationError` → `BusinessException`/`InternalException` → 领域异常，带 code/message/detail）；消息在 `constant/message/exceptions.py`；经 `exception/register.py` 注册全局处理
 - 配置：`core/config.py` 的 `Configuration(BaseSettings)`；敏感项读 `backend/.env`（DATABASE_URL、JWT_SECRET_KEY、ID_SECRET_SALT、OSS_*），非敏感读 `backend/config.yml`（`YamlConfigSettingsSource`），嵌套分隔符 `__`；访问如 `Config.local_storage.upload.default_file_upload_session_expiry`
@@ -46,9 +46,10 @@
 ## 关键约定（上传）
 - 秒传去重基于文件级 `file_hash`（前端 spark-md5 计算，后端仅去重与存储，不重算内容哈希）
 - 文件字节不经过后端，客户端直传 OSS；后端仅用 STS 临时凭证签发上传签名
-- 上传会话 `UploadTask` 持久化到 DB，默认 2 小时过期；分片默认 5MB、最大文件 50GB
+- 上传会话 `UploadTask` 持久化到 DB，记录 2 小时过期时间；**过期目前只记录不强制**（回调仍会落地过期任务，且没有清理任务，属已知待办）
+- 文件整体直传（无分片）；`Config.local_storage.chunk.*` 的分片大小/最大文件为历史遗留配置，前端当前未调用上传配置接口（无客户端大小预校验，仅后端按 50GB 校验）
 - 文件元信息存 `file` 表（FileEntity），归属关系存 `drive_file_share` 表（owner/editor/viewer）
-- 详见 `docs/upload-flow.md`
+- 详见 `docs/zh/upload-flow.md`
 
 ## 开发命令
 - 后端启动: `cd backend && uv run fastapi dev main.py`
@@ -57,10 +58,10 @@
 - 前端测试: `cd web && npm run test`
 - 后端测试: `cd backend && uv run pytest`
 - 类型检查: `cd web && npx tsc -b`
-- 详见 `docs/development.md`
+- 详见 `docs/zh/development.md`
 
 ## 文档
-- 架构与目录结构: `docs/architecture.md`
-- 上传流程: `docs/upload-flow.md`
-- 开发指南: `docs/development.md`
-- API 文档: `docs/api.md`
+- 架构与目录结构: `docs/zh/architecture.md`（英文版 `docs/en/architecture.md`）
+- 上传流程: `docs/zh/upload-flow.md`
+- 开发指南: `docs/zh/development.md`
+- API 文档: `docs/zh/api.md`

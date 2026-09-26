@@ -26,8 +26,8 @@ backend/app/
   service/upload_callback_service.py    # OSS callback entry (routes to generic service, finalizes by task.scene)
   service/upload_task_service.py        # upload session state machine
   service/storage/                  # storage facade (OSS / database backend)
-  entity/persistent/upload_task.py  # upload session (persisted, 2-hour expiry)
-  core/config.py                    # global config (5MB chunks, 50GB max file, reads config.yml/.env)
+  entity/persistent/upload_task.py  # upload session (persisted, records a 2-hour expiry; not enforced)
+  core/config.py                    # global config (50GB max file etc., reads config.yml/.env)
 web/src/
   pages/DrivePage.tsx               # drive main page (upload logic lives here)
   api/file.ts                       # upload API wrapper

@@ -16,8 +16,8 @@
 - **秒传命中不再直接绑定**：服务端签发「持有证明」挑战，从 OSS 随机抽样一个字节区间预计算 `sha256(challenge_token || 区间字节)`，客户端必须证明自己真正持有该内容才能复用已有对象，防止仅凭哈希越权读取他人文件（IDOR）
 - 抽样块大小 / 挑战过期 / 限流参数见 `Config.local_storage.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
-- 上传会话（`UploadTask`）持久化到数据库，默认 2 小时过期（`Config.local_storage.upload.default_file_upload_session_expiry`）
-- 分片大小默认 5MB（`Config.local_storage.chunk.default_chunk_size`）、最大文件 50GB（`default_max_file_size`）
+- 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.local_storage.upload.default_file_upload_session_expiry`）；**过期目前只记录不强制**——`handle_callback` 不校验 `expired_at`，也没有清理任务
+- 文件**整体直传**（不做分片）；`Config.local_storage.chunk.*` 里的分片大小 5MB、最大文件 50GB 是历史遗留配置，当前前端**并未调用上传配置接口**，因此没有客户端大小预校验（后端仍会按 `default_max_file_size` 校验 `file_size`）
 - 下载链接由 OSS 预签名生成（`GET /drive/file/download-url`），bucket 以数据库 `FileEntity.uri` 解析为准；上传 bucket 来自 env `OSS_BUCKET`
 - 文件元信息存 `file` 表（`FileEntity`），与用户的归属关系存 `drive_file_share` 表（owner/editor/viewer）
 - 上传逻辑分层：通用 `FileUploadService` 负责 FileEntity / UploadTask / OSS / 秒传，场景差异由 `UploadSceneHandler` 注入（见 `service/upload/`）；`UploadTask.context`（JSON 列）承载场景专属数据（云盘 `parent_folder_id` 等），云盘门面 `DriveFileUploadService` 固定 `DRIVE_FILE` 场景并转发到通用服务
