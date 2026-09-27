@@ -11,6 +11,8 @@ class AppConfig(BaseModel):
     environment: str
     logs_dir: str
     log_level: str | None = None
+    # 可信反向代理地址（IP 或 CIDR），仅当直连对端在其中时才信任 X-Forwarded-For
+    trusted_proxies: list[str] = []
 
 
 class AuthConfig(BaseModel):

@@ -2,6 +2,9 @@ app:
   environment: dev
   logs_dir: ./logs
   # log_level: debug   # 可选，覆盖按环境默认的日志级别（dev=debug, prod=info）；可取值 debug/info/warning/error
+  # 可信反向代理地址（IP 或 CIDR）。仅当直连对端（request.client.host）在此列表中时，
+  # 才信任 X-Forwarded-For；留空表示不信任任何转发头，一律使用直连对端地址（安全默认值）。
+  trusted_proxies: []
 
 
 auth:
