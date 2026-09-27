@@ -237,14 +237,44 @@ describe('client 响应拦截器（401 续期重放）', () => {
     expect(refreshPost).not.toHaveBeenCalled()
   })
 
-  it('重放后仍 401 不再续期，避免无限循环', async () => {
-    adapter.mockRejectedValue(axios401(authorizedConfig()))
+  it('重放后仍 401：不再续期并兜底登出', async () => {
+    // 首次 401 带旧令牌；重放带续期后的新令牌（config 上带 _retried，与真实 axios 一致）且同样被拒
+    adapter
+      .mockRejectedValueOnce(axios401(authorizedConfig()))
+      .mockRejectedValueOnce(
+        axios401(
+          authorizedConfig({ headers: { Authorization: 'Bearer token-2' }, _retried: true }),
+        ),
+      )
+    refreshPost.mockResolvedValue(refreshResponse('token-2'))
+
+    await expect(client.get('/drive/folder/home/items')).rejects.toThrow('Unauthorized')
+
+    // 只续期一次、只重放一次（不循环），随后兜底登出
+    expect(refreshPost).toHaveBeenCalledTimes(1)
+    expect(adapter).toHaveBeenCalledTimes(2)
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(useAuthStore.getState().token).toBeNull()
+    expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true })
+  })
+
+  it('重放后仍 401 但已非当前会话：不登出新会话', async () => {
+    // 重放的 401 携带的不是当前令牌（上一会话的迟到响应）
+    adapter
+      .mockRejectedValueOnce(axios401(authorizedConfig()))
+      .mockRejectedValueOnce(
+        axios401(
+          authorizedConfig({ headers: { Authorization: 'Bearer token-old' }, _retried: true }),
+        ),
+      )
     refreshPost.mockResolvedValue(refreshResponse('token-2'))
 
     await expect(client.get('/drive/folder/home/items')).rejects.toThrow('Unauthorized')
 
     expect(refreshPost).toHaveBeenCalledTimes(1)
     expect(adapter).toHaveBeenCalledTimes(2)
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(navigateTo).not.toHaveBeenCalled()
   })
 
   it('并发 401 共用一次续期', async () => {
