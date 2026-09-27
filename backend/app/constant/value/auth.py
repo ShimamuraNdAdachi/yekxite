@@ -4,8 +4,10 @@ USER_NAME_MAX_LENGTH: Final[int] = 15
 PASSWORD_MAX_LENGTH: Final[int] = 20
 PASSWORD_MIN_LENGTH: Final[int] = 3
 
-# JWT 长度远小于该上限，仅用于阻止超长请求体进入解码流程
-REFRESH_TOKEN_MAX_LENGTH: Final[int] = 4096
+# JWT 长度远小于该上限，仅用于阻止超长令牌进入解码流程（请求体与 Authorization 头共用）
+TOKEN_MAX_LENGTH: Final[int] = 4096
+ACCESS_TOKEN_MAX_LENGTH = TOKEN_MAX_LENGTH
+REFRESH_TOKEN_MAX_LENGTH = TOKEN_MAX_LENGTH
 
 JWT_ALGORITHM: Final[str] = "HS256"
 

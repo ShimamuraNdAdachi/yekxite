@@ -2,6 +2,7 @@ from fastapi import status
 from unittest.mock import patch
 
 from app.constant.url import API_URL, V1_URL, AUTH_URL, REFRESH_TOKEN_URL, SIGN_IN_URL, SIGN_UP_URL, LOG_OUT_URL
+from app.constant.value.auth import TOKEN_MAX_LENGTH
 from test.utils import register_and_login, register_and_login_with_tokens, generate_real_username
 
 TEST_URL = f"/{API_URL}/{V1_URL}/{AUTH_URL}"
@@ -93,6 +94,27 @@ class TestCurrentUser:
         )
         assert res.status_code == status.HTTP_401_UNAUTHORIZED
         assert res.json()["success"] is False
+
+    def test_oversized_token_rejected_before_decode(self, test_client):
+        """超长令牌在依赖层就被拒绝，不进入解码与令牌存储查询"""
+        with patch("app.service.auth_service.decode_token") as decode_token:
+            res = test_client.post(
+                self.ME_URL, headers={"Authorization": f"Bearer {'a' * (TOKEN_MAX_LENGTH + 1)}"}
+            )
+
+        assert res.status_code == status.HTTP_401_UNAUTHORIZED
+        assert res.json()["success"] is False
+        decode_token.assert_not_called()
+
+    def test_token_at_length_limit_still_decoded(self, test_client):
+        """恰好等于上限不拦截，仍交给解码流程处理"""
+        with patch("app.service.auth_service.decode_token", return_value=None) as decode_token:
+            res = test_client.post(
+                self.ME_URL, headers={"Authorization": f"Bearer {'a' * TOKEN_MAX_LENGTH}"}
+            )
+
+        assert res.status_code == status.HTTP_401_UNAUTHORIZED
+        decode_token.assert_called_once()
 
 
 class TestLogOut:

@@ -7,8 +7,9 @@ from app.service.auth_service import AuthService
 from app.entity.persistent.user import User
 from app.db.session import get_db
 from app.constant.url import API_URL, V1_URL, AUTH_URL, SIGN_IN_URL
+from app.constant.value.auth import TOKEN_MAX_LENGTH
 from app.enum.permission import Permission, ROLE_PERMISSIONS
-from app.exception.errors import PermissionDeniedException
+from app.exception.errors import PermissionDeniedException, TokenInvalidException
 
 # AsyncSessionLocal = sessionmaker(
 #     async_engine, class_=AsyncSession, expire_on_commit=False
@@ -21,7 +22,21 @@ from app.exception.errors import PermissionDeniedException
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"/{API_URL}/{V1_URL}/{AUTH_URL}/{SIGN_IN_URL}")
 SessionDep = Annotated[Session, Depends(get_db)]
-TokenDep = Annotated[str, Depends(oauth2_scheme)]
+RawTokenDep = Annotated[str, Depends(oauth2_scheme)]
+
+
+def get_bearer_token(token: RawTokenDep) -> str:
+    """校验 Bearer 令牌长度：超长令牌直接拒绝，不进入解码与令牌存储查询
+
+    ASGI 服务器默认不会因头过长而拒绝（整块到达的完整请求不触发 h11 的缓冲上限），
+    故需在此限制，避免超长字符串被完整缓冲/参与哈希。
+    """
+    if len(token) > TOKEN_MAX_LENGTH:
+        raise TokenInvalidException
+    return token
+
+
+TokenDep = Annotated[str, Depends(get_bearer_token)]
 
 
 def get_current_user(session: SessionDep, token: TokenDep):
