@@ -1,7 +1,7 @@
 import yaml
 from typing import Any
 from pydantic_settings import BaseSettings, SettingsConfigDict, PydanticBaseSettingsSource
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent.parent.parent
@@ -58,10 +58,29 @@ class EncryptionConfig(BaseModel):
     master_key_version: int
     # OSS 非末块分片最小 100KiB
     min_part_size: int
+    # 客户端加密分块大小（须与 local_storage.chunk.default_chunk_size 一致，见下方校验）
+    default_chunk_size: int
     default_part_url_batch_size: int
     max_part_url_batch_size: int
     # 加密文件默认禁用秒传去重；此开关仅作为后续可选项，默认关闭
     dedup_enabled_for_encrypted: bool = False
+
+    @model_validator(mode="after")
+    def _check_chunk_layout(self) -> "EncryptionConfig":
+        """校验加密分块布局：分块过小会被 OSS 拒绝，批次超上限会让 /part-urls 直接报错。"""
+        if self.default_chunk_size < self.min_part_size:
+            raise ValueError(
+                "encryption.default_chunk_size "
+                f"({self.default_chunk_size}) must be >= encryption.min_part_size "
+                f"({self.min_part_size}), otherwise OSS rejects every non-final part"
+            )
+        if self.default_part_url_batch_size > self.max_part_url_batch_size:
+            raise ValueError(
+                "encryption.default_part_url_batch_size "
+                f"({self.default_part_url_batch_size}) must not exceed "
+                f"encryption.max_part_url_batch_size ({self.max_part_url_batch_size})"
+            )
+        return self
 
 
 class OssConfig(BaseModel):
@@ -144,6 +163,22 @@ class Configuration(BaseSettings):
     cleanup: CleanupConfig
     oss: OssConfig
     encryption: EncryptionConfig
+
+    @model_validator(mode="after")
+    def _check_encryption_chunk_consistency(self) -> "Configuration":
+        """加密分块大小决定客户端如何切分与分片，必须与明文路径的 chunk 配置一致。
+
+        否则「上传前预校验」用的 chunk_size 与实际加密切分大小会互相矛盾。
+        """
+        plain_chunk_size = self.local_storage.chunk.default_chunk_size
+        encrypted_chunk_size = self.encryption.default_chunk_size
+        if plain_chunk_size != encrypted_chunk_size:
+            raise ValueError(
+                "local_storage.chunk.default_chunk_size "
+                f"({plain_chunk_size}) must equal "
+                f"encryption.default_chunk_size ({encrypted_chunk_size})"
+            )
+        return self
 
     # 非敏感配置,读取自yml文件
     # DEFAULT_ACCESS_TOKEN_EXPIRY: int = 3600  # seconds

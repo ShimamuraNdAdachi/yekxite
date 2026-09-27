@@ -50,12 +50,10 @@ INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.local_storage.upload.instant_upload_pro
 INSTANT_UPLOAD_PROOF_EXPIRY = Config.local_storage.upload.instant_upload_proof_expiry
 
 # 加密分片上传参数（前后端必须逐字节一致，见常量定义处注释）
-DEFAULT_CHUNK_SIZE = Config.local_storage.chunk.default_chunk_size
-DEFAULT_MAX_CHUNKS = Config.local_storage.chunk.default_max_chunks
+# 分块大小/批次数在调用处读 Config，避免 import 期固化导致配置校验被绕过
 ENCRYPTION_ALGORITHM = Config.encryption.algorithm
 ENCRYPTION_WRAPPING_SCHEME = "server_master_v1"
 ENCRYPTION_KEY_VERSION = Config.encryption.master_key_version
-DEFAULT_PART_URL_BATCH_SIZE = Config.encryption.default_part_url_batch_size
 DEK_BYTES = 32
 CONTENT_NONCE_BYTES = 8
 GCM_TAG_BYTES = 16
@@ -203,11 +201,13 @@ class FileUploadService(GenericService[UploadTask]):
             context: dict | None,
     ) -> tuple[UploadTask, UploadSignature, None]:
         """创建加密分片上传任务：发起 OSS 分片上传、生成 DEK 并返回首批分片签名。"""
-        chunk_size = DEFAULT_CHUNK_SIZE
+        chunk_size = Config.encryption.default_chunk_size
+        max_chunks = Config.local_storage.chunk.default_max_chunks
+        batch_size_limit = Config.encryption.default_part_url_batch_size
         chunk_count = (file_size + chunk_size - 1) // chunk_size
-        if chunk_count <= 0 or chunk_count > DEFAULT_MAX_CHUNKS:
+        if chunk_count <= 0 or chunk_count > max_chunks:
             raise FileSizeInvalidException(
-                except_size=f"1-{DEFAULT_MAX_CHUNKS} chunks",
+                except_size=f"1-{max_chunks} chunks",
                 actual_size=str(chunk_count),
             )
         ciphertext_size = file_size + GCM_TAG_BYTES * chunk_count
@@ -245,7 +245,7 @@ class FileUploadService(GenericService[UploadTask]):
             "expired_at": datetime.now(timezone.utc) + timedelta(seconds=DEFAULT_FILE_UPLOAD_SESSION_EXPIRY),
         }))
 
-        batch_size = min(DEFAULT_PART_URL_BATCH_SIZE, chunk_count)
+        batch_size = min(batch_size_limit, chunk_count)
         part_urls = StorageService.presign_upload_part(
             object_key, oss_upload_id, list(range(1, batch_size + 1))
         )
@@ -264,7 +264,7 @@ class FileUploadService(GenericService[UploadTask]):
                 chunk_count=chunk_count,
                 plaintext_size=file_size,
                 ciphertext_size=ciphertext_size,
-                part_url_batch_size=DEFAULT_PART_URL_BATCH_SIZE,
+                part_url_batch_size=batch_size_limit,
                 next_part_number=batch_size + 1,
                 part_urls=part_urls,
             ),

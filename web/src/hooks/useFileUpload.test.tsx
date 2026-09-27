@@ -231,6 +231,7 @@ describe('useFileUpload（加密上传）', () => {
     await clickUpload(true)
 
     await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(1))
+    // 回归：加密分支曾在 MD5 之后，导致加了密的文件仍被整份读一遍算 MD5（大文件很贵）
     expect(md5).not.toHaveBeenCalled()
     expect(createUploadTask).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
@@ -298,7 +299,9 @@ describe('useFileUpload（加密上传）', () => {
       expect(screen.getByTestId('error').textContent).toContain('服务端未返回加密分片参数'),
     )
     expect(chunkedUpload).not.toHaveBeenCalled()
+    // 回归：此分支曾只 setError 后 return，导致调用方仍执行 onUploaded()（报错却刷新目录）
     expect(onUploaded).not.toHaveBeenCalled()
+    expect(screen.getByTestId('uploading').textContent).toBe('false')
   })
 
   it('创建加密任务失败时展示服务端文案', async () => {
@@ -311,6 +314,7 @@ describe('useFileUpload（加密上传）', () => {
     )
     expect(chunkedUpload).not.toHaveBeenCalled()
     expect(onUploaded).not.toHaveBeenCalled()
+    expect(screen.getByTestId('uploading').textContent).toBe('false')
   })
 
   it('加密上传过程中失败时不刷新目录', async () => {

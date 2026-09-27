@@ -220,7 +220,8 @@ export interface UploadTaskResult {
 export interface FileDataShow {
   id: string // encrypted ID
   file_name: string
-  file_hash: string
+  /** 加密上传的文件 hash 为 null（后端 FileEntity.hash 置空） */
+  file_hash: string | null
   file_size: number
   file_info?: string | null
   folder_id: string | null // encrypted ID

@@ -41,6 +41,7 @@ encryption:
   algorithm: AES-256-GCM-CHUNKED
   master_key_version: 1
   min_part_size: 102400              # 100KiB，OSS 非末块分片下限
+  default_chunk_size: 5242880        # 必须与 local_storage.chunk.default_chunk_size 一致，且 >= min_part_size
   default_part_url_batch_size: 20    # 建任务时返回的首批分片 URL 数量
   max_part_url_batch_size: 100       # 单次请求可申请的分片 URL 上限
   dedup_enabled_for_encrypted: false # 加密文件是否参与秒传去重（默认关闭）

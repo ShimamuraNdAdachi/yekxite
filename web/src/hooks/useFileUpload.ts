@@ -49,7 +49,12 @@ export function useFileUpload({ parentFolderId, encrypted = false, onUploaded }:
 
   const clearError = useCallback(() => setError(''), [])
 
-  /** 加密分片上传：创建任务 → 分块加密直传 → 通知后端合并落地 */
+  /**
+   * 加密分片上传：创建任务 → 分块加密直传 → 通知后端合并落地。
+   *
+   * 失败一律 throw，由调用方（upload）统一报错并跳过刷新——此处不能自己吞掉错误，
+   * 否则调用方会在失败后仍执行 onUploaded()，出现「报错却刷新目录」的错乱状态。
+   */
   const uploadEncrypted = useCallback(
     async (file: File) => {
       const taskRes = await fileApi.createEncryptedUploadTask({
@@ -60,15 +65,13 @@ export function useFileUpload({ parentFolderId, encrypted = false, onUploaded }:
         parent_folder_id: parentFolderId,
       })
       if (!taskRes.success) {
-        setError(taskRes.message || '创建加密上传任务失败')
-        return
+        throw new Error(taskRes.message || '创建加密上传任务失败')
       }
 
       const uploadId = taskRes.data?.upload_id
       const multipart = taskRes.data?.signature?.multipart
       if (!uploadId || !multipart) {
-        setError(taskRes.message || '上传失败：服务端未返回加密分片参数')
-        return
+        throw new Error(taskRes.message || '上传失败：服务端未返回加密分片参数')
       }
 
       setPhase('encrypting')
@@ -114,7 +117,7 @@ export function useFileUpload({ parentFolderId, encrypted = false, onUploaded }:
           return
         }
 
-        // 2. 加密上传走分片路径（不做秒传去重，无需 MD5）
+        // 2. 加密上传走分片路径：不计算明文 MD5，也不参与秒传去重
         if (encrypted) {
           await uploadEncrypted(file)
           return

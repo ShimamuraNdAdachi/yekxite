@@ -8,7 +8,8 @@ from app.schema.drive_file_with_file import DriveFileWithFile
 class DriveFileDataShow(BaseModel):
     id: SecretIDOut
     file_name: str
-    file_hash: str
+    # 加密上传落地的文件 hash 为 NULL（加密标记见 file_encryption 表），列表项必须允许为空
+    file_hash: str | None
     file_size: int
     file_info: str | None
     folder_id: SecretIDOut | None

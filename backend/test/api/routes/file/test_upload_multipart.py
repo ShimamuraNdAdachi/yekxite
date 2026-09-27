@@ -6,6 +6,7 @@
 策略：桩掉所有 OSS 网络调用（initiate/presign/list/complete/abort），
 其余全部走生产代码 —— 分片权威校验、落地、任务状态机都是被测对象。
 """
+import asyncio
 import base64
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,7 @@ from app.constant.url import (
     V1_URL,
     CALLBACK_URL,
     DRIVE_URL,
+    FOLDER_URL,
     FILE_URL,
     FILE_UPLOAD_URL,
     FILE_UPLOAD_MULTIPART_URL,
@@ -26,6 +28,7 @@ from app.constant.url import (
     FILE_UPLOAD_MULTIPART_COMPLETE_URL,
     FILE_UPLOAD_MULTIPART_ABORT_URL,
     GET_DOWNLOAD_URL,
+    GET_FILE_DATA_URL,
 )
 from app.core.config import Config
 from app.entity.persistent.drive_file import DriveFile
@@ -36,9 +39,11 @@ from app.entity.persistent.upload_task import UploadTask
 from app.enum.drive_file_share_role import DriveFileShareRole
 from app.enum.storage_type import StorageType
 from app.enum.upload_task_status import UploadTaskStatus
+from app.scheduled_task.tasks import clean_up_stale_multipart_uploads_tasks
 from app.schema.response.download_url import DownloadURL
 from app.schema.response.multipart_upload import PartUrl
 from app.service.storage.storage_service import StorageService
+from app.service.upload_task_service import UploadTaskService
 from app.utils.id import encode_id
 from test.api.routes.file.test_upload import UPLOAD_BASE, _auth
 from test.utils import DEFAULT_CHUNK_SIZE, register_and_login
@@ -49,6 +54,7 @@ PART_URLS_URL = f"{MULTIPART_BASE}/{FILE_UPLOAD_MULTIPART_PART_URLS_URL}"
 COMPLETE_URL = f"{MULTIPART_BASE}/{FILE_UPLOAD_MULTIPART_COMPLETE_URL}"
 ABORT_URL = f"{MULTIPART_BASE}/{FILE_UPLOAD_MULTIPART_ABORT_URL}"
 FILE_BASE = f"/{API_URL}/{V1_URL}/{DRIVE_URL}/{FILE_URL}"
+FOLDER_BASE = f"/{API_URL}/{V1_URL}/{DRIVE_URL}/{FOLDER_URL}"
 CALLBACK_URL_PATH = f"/{API_URL}/{V1_URL}/{CALLBACK_URL}"
 
 HOST = "https://test-bucket.oss-cn-shanghai.aliyuncs.com"
@@ -448,6 +454,53 @@ class TestAbortMultipartUpload:
         assert res.status_code == status.HTTP_403_FORBIDDEN, res.json()
 
 
+class TestStaleMultipartCleanup:
+    """超时未完成的分片上传清理：只有 OSS abort 成功才允许把任务置为 expired。"""
+
+    def _make_expired_task(self, test_client, db_session, token) -> int:
+        data = _create_task_ok(test_client, token, file_size=1024)
+        task = db_session.get(UploadTask, data["upload_id"])
+        task.expired_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db_session.add(task)
+        db_session.commit()
+        return data["upload_id"]
+
+    def test_aborts_oss_and_marks_expired(self, test_client, db_session, monkeypatch, oss):
+        def _record_abort(object_key, upload_id):
+            oss["abort"].append((object_key, upload_id))
+
+        monkeypatch.setattr(StorageService, "abort_multipart_upload", _record_abort)
+        _, token = register_and_login(test_client)
+        task_id = self._make_expired_task(test_client, db_session, token)
+        expected_upload_id = (db_session.get(UploadTask, task_id).context or {})["multipart"]["oss_upload_id"]
+
+        asyncio.run(clean_up_stale_multipart_uploads_tasks())
+
+        aborted_upload_ids = [upload_id for _, upload_id in oss["abort"]]
+        assert expected_upload_id in aborted_upload_ids, "过期分片上传必须调用 OSS abort 回收残片"
+        db_session.expire_all()
+        assert db_session.get(UploadTask, task_id).status == UploadTaskStatus.EXPIRED
+
+    def test_abort_failure_keeps_task_pending_for_retry(self, test_client, db_session, monkeypatch, oss):
+        """OSS abort 失败时不得把任务标为 expired，否则孤儿分片永远不会被重试回收。"""
+        _, token = register_and_login(test_client)
+        task_id = self._make_expired_task(test_client, db_session, token)
+
+        def _abort_fails(object_key, upload_id):
+            raise RuntimeError("oss unavailable")
+
+        monkeypatch.setattr(StorageService, "abort_multipart_upload", _abort_fails)
+
+        asyncio.run(clean_up_stale_multipart_uploads_tasks())
+
+        db_session.expire_all()
+        task = db_session.get(UploadTask, task_id)
+        assert task.status == UploadTaskStatus.PENDING, "abort 失败必须保留 PENDING 以便下一轮重试"
+        assert task_id in [
+            expired.id for expired in UploadTaskService(db_session).list_expired_pending_multipart()
+        ], "下一轮清理必须仍能捞到该任务"
+
+
 class TestCallbackGuard:
     def test_form_callback_ignored_for_encrypted_task(self, test_client, db_session, monkeypatch, oss):
         """OSS 表单回调不适用于分片上传，不得落地加密任务。"""
@@ -527,3 +580,47 @@ class TestDownloadEncryptionMetadata:
         )
         assert res.status_code == status.HTTP_200_OK, res.json()
         assert res.json()["data"]["encryption"] is None
+
+
+class TestEncryptedFileListing:
+    """回归：加密文件 hash 为 NULL，目录列表必须照常返回（曾经 500）。"""
+
+    def test_encrypted_file_appears_in_directory_listing(self, test_client, db_session, oss):
+        _, token = register_and_login(test_client)
+        file_size = 1024
+        data = _create_task_ok(test_client, token, file_size=file_size)
+        oss["parts"] = _expected_part_sizes(file_size)
+        assert test_client.post(
+            COMPLETE_URL, headers=_auth(token), json={"upload_id": data["upload_id"]}
+        ).status_code == status.HTTP_200_OK
+
+        db_session.expire_all()
+        res = test_client.get(f"{FOLDER_BASE}/home/items", headers=_auth(token))
+
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        file_list = res.json()["data"]["file_list"]
+        assert len(file_list) == 1, f"加密文件必须出现在目录列表中: {file_list}"
+        assert file_list[0]["file_name"] == "secret.bin"
+        assert file_list[0]["file_hash"] is None, "加密文件对外的 hash 为空"
+
+    def test_encrypted_file_metadata_endpoint(self, test_client, db_session, oss):
+        """GET /drive/file/get-data 同样不得因 hash 为 NULL 而报错（该响应不含 hash 字段）。"""
+        _, token = register_and_login(test_client)
+        data = _create_task_ok(test_client, token, file_size=1024)
+        oss["parts"] = _expected_part_sizes(1024)
+        assert test_client.post(
+            COMPLETE_URL, headers=_auth(token), json={"upload_id": data["upload_id"]}
+        ).status_code == status.HTTP_200_OK
+
+        db_session.expire_all()
+        object_key = data["signature"]["object_key"]
+        file_entity = db_session.exec(select(FileEntity).where(FileEntity.uri.endswith(object_key))).first()
+        drive_file = db_session.exec(select(DriveFile).where(DriveFile.file_id == file_entity.id)).first()
+
+        res = test_client.get(
+            f"{FILE_BASE}/{GET_FILE_DATA_URL}",
+            headers=_auth(token),
+            params={"file_id": encode_id(drive_file.id)},
+        )
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        assert res.json()["data"]["file_name"] == "secret.bin"
