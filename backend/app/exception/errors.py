@@ -102,6 +102,21 @@ class TokenInvalidException(TokenException):
         super().__init__(code=code, message=message, detail=detail, headers=headers)
 
 
+class RefreshTokenInvalidException(TokenException):
+    """刷新令牌无效：未签发、已撤销、已过期或传入的并非刷新令牌"""
+
+    def __init__(
+            self,
+            code: int = status.HTTP_401_UNAUTHORIZED,
+            message: str = REFRESH_TOKEN_INVALID_EXCEPTION_MESSAGE,
+            detail: Any = None,
+            headers: dict = None
+    ):
+        if headers is None:
+            headers = {"WWW-Authenticate": "Bearer"}
+        super().__init__(code=code, message=message, detail=detail, headers=headers)
+
+
 class ArticleException(BusinessException):
     def __init__(self, code: int = status.HTTP_400_BAD_REQUEST, message: str = ARTICLE_EXCEPTION_MESSAGE,
                  detail: Any = None):

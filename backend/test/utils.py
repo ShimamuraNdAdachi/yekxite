@@ -60,6 +60,14 @@ def generate_real_username():
 
 def register_and_login(client, user_name=None, password="TestPassword", email=None, nick_name=None):
     """注册并登录一个新用户，返回 (user_name, access_token)。"""
+    user_name, token_data = register_and_login_with_tokens(
+        client, user_name=user_name, password=password, email=email, nick_name=nick_name
+    )
+    return user_name, token_data["access_token"]
+
+
+def register_and_login_with_tokens(client, user_name=None, password="TestPassword", email=None, nick_name=None):
+    """注册并登录一个新用户，返回 (user_name, 登录接口返回的完整 TokenData)。"""
     from app.constant.url import API_URL, V1_URL, AUTH_URL, SIGN_UP_URL, SIGN_IN_URL
 
     if user_name is None:
@@ -79,4 +87,4 @@ def register_and_login(client, user_name=None, password="TestPassword", email=No
     login_res = client.post(login_url, json={"unique_identifier": user_name, "password": password})
     assert login_res.status_code == 200, f"login failed: {login_res.json()}"
 
-    return user_name, login_res.json()["data"]["access_token"]
+    return user_name, login_res.json()["data"]

@@ -27,6 +27,14 @@ describe('authApi', () => {
     expect(post).toHaveBeenCalledWith('/auth/sign-in', payload)
   })
 
+  it('refresh -> POST /auth/refresh 并解包 data', async () => {
+    const resp = { access_token: 'at2' }
+    post.mockResolvedValue({ data: resp })
+
+    await expect(authApi.refresh('rt')).resolves.toEqual(resp)
+    expect(post).toHaveBeenCalledWith('/auth/refresh', { refresh_token: 'rt' })
+  })
+
   it('logOut -> POST /auth/log-out', async () => {
     post.mockResolvedValue({ data: { success: true } })
 

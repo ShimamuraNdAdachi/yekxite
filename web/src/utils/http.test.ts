@@ -4,7 +4,6 @@ import {
   isAuthEndpoint,
   isNotFoundError,
   requestAuthorizationHeader,
-  shouldForceLogout,
 } from './http'
 import { OssUploadError } from './file'
 
@@ -34,19 +33,13 @@ describe('getErrorMessage', () => {
   })
 })
 
-describe('isAuthEndpoint / shouldForceLogout', () => {
+describe('isAuthEndpoint', () => {
   it('识别认证接口', () => {
     expect(isAuthEndpoint('/auth/sign-in')).toBe(true)
     expect(isAuthEndpoint('/auth/sign-up')).toBe(true)
+    expect(isAuthEndpoint('/auth/refresh')).toBe(true)
     expect(isAuthEndpoint('/article/list')).toBe(false)
     expect(isAuthEndpoint(undefined)).toBe(false)
-  })
-
-  it('仅非认证接口的 401 触发登出', () => {
-    expect(shouldForceLogout(401, '/drive/folder/home/items')).toBe(true)
-    expect(shouldForceLogout(401, '/auth/sign-in')).toBe(false)
-    expect(shouldForceLogout(403, '/drive/folder/home/items')).toBe(false)
-    expect(shouldForceLogout(undefined, '/drive')).toBe(false)
   })
 })
 

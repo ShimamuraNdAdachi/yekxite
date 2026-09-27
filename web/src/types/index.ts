@@ -44,6 +44,11 @@ export interface TokenData {
   email?: string
 }
 
+/** 刷新访问令牌响应（backend/app/api/routes/auth.py 的 POST /auth/refresh） */
+export interface RefreshTokenData {
+  access_token: string
+}
+
 // ========== User ==========
 export type UserRole = 'admin' | 'user' | 'guest'
 

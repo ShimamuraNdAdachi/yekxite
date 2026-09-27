@@ -45,10 +45,33 @@ This is a FastAPI-based web application that provides user authentication, artic
 ### 3. User Log-out
 
 - **Endpoint**: `POST /api/v1/auth/log-out`
-- **Description**: Log out and revoke the token
+- **Description**: Log out and revoke the session (both the `access_token` from the header and its paired `refresh_token`)
 - **Auth**: Requires Bearer Token
 - **Response**:
   - Success: `200 OK` - logout success message
+
+### 4. Refresh Access Token
+
+- **Endpoint**: `POST /api/v1/auth/refresh`
+- **Description**: Exchange the `refresh_token` issued at sign-in for a new `access_token`. The `refresh_token` is not rotated and stays usable until it expires or its session is logged out
+- **Auth**: No `Authorization` header; the `refresh_token` in the body is the credential
+- **Request Body**:
+  ```json
+  {
+    "refresh_token": "string (the refresh_token returned by sign-in)"
+  }
+  ```
+- **Response**:
+  - Success: `200 OK` - returns a new `access_token`
+    ```json
+    {
+      "success": true,
+      "message": "Refresh Token Success!",
+      "detail": null,
+      "data": { "access_token": "string" }
+    }
+    ```
+  - Failure: `400 Bad Request` - missing or malformed body; `401 Unauthorized` - invalid or expired `refresh_token`
 
 ---
 

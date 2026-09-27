@@ -20,6 +20,8 @@ TOKEN_EXPIRED_EXCEPTION_MESSAGE: Final[str] = "Token expired or logged out"
 
 TOKEN_INVALID_EXCEPTION_MESSAGE: Final[str] = "Unable to verify credentials"
 
+REFRESH_TOKEN_INVALID_EXCEPTION_MESSAGE: Final[str] = "invalid refresh token"
+
 AUTHENTICATE_EXCEPTION_MESSAGE: Final[str] = "user name,email or password is wrong"
 
 USER_ALREADY_EXISTS_EXCEPTION_MESSAGE: Final[str] = "user already exists"

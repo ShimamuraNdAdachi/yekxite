@@ -3,23 +3,31 @@
  *
  * 创建一个预配置的 Axios 实例，统一处理：
  * 1. 请求拦截：自动从 Zustand store 获取 Token 并附加到 Authorization 头
- * 2. 响应拦截：遇到 401 状态码时自动登出并跳转登录页
+ * 2. 响应拦截：遇到 401 时先尝试静默续期（refresh_token 换新 access_token）
+ *    并重放原请求；续期失败才登出并跳转登录页
  *
- * 401 分支的两个要点（frontend-issues.md F10）：
- * - 排除认证接口自身：登录/注册失败的 401 不应触发登出与跳转
+ * 401 分支的要点（frontend-issues.md F10）：
+ * - 只处理"当前会话"的 401：换账号登录后，旧 token 的迟到响应不应把新会话踢下线
+ * - 排除认证接口自身：登录/注册失败的 401 不触发刷新与登出
+ * - 每个请求只重放一次（config._retried），避免刷新后仍 401 时无限循环
+ * - 并发 401 由 tokenRefresh 的单飞控制合并为一次刷新
  * - 用 React Router 跳转（utils/navigation.ts）而非 window.location.href，避免整页重载
  *   丢掉进行中的表单与上传
  *
  * 所有 API 模块通过该实例发送请求，无需各自处理 Token 和鉴权逻辑。
  */
 
-import axios from 'axios'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { refreshAccessToken } from './tokenRefresh'
 import { useAuthStore } from '../store/authStore'
 import { navigateTo } from '../utils/navigation'
-import { requestAuthorizationHeader, shouldForceLogout } from '../utils/http'
+import { isAuthEndpoint, requestAuthorizationHeader } from '../utils/http'
 
 /** 登录页路径：命中时不再重复跳转 */
 const LOGIN_PATH = '/login'
+
+/** 标记请求已经因 401 重放过一次，避免无限循环 */
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
 const client = axios.create({
   baseURL: '/api/v1',
@@ -35,22 +43,44 @@ client.interceptors.request.use((config) => {
   return config
 })
 
-// 响应拦截器：401（非认证接口）时自动登出并回到登录页
+/**
+ * 该 401 是否值得尝试续期：
+ * 属于当前会话、不是认证接口自身、且本次请求还没重放过。
+ */
+function shouldRefreshToken(error: AxiosError): boolean {
+  if (error.response?.status !== 401) return false
+  // 续期用的是独立实例，这里的 url 一定是业务接口
+  if (isAuthEndpoint(error.config?.url)) return false
+  if ((error.config as RetriableConfig | undefined)?._retried) return false
+
+  const token = useAuthStore.getState().token
+  if (!token) return false
+
+  return requestAuthorizationHeader(error.config) === `Bearer ${token}`
+}
+
+/** 用刷新后的新令牌重放原请求（请求拦截器会重新附上 Authorization 头） */
+function replayRequest(config: InternalAxiosRequestConfig) {
+  return client.request({ ...config, _retried: true } as RetriableConfig)
+}
+
+// 响应拦截器：401（非认证接口且属于当前会话）→ 续期并重放，失败则登出
 client.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const status: number | undefined = error?.response?.status
-    const url: string | undefined = error?.config?.url
-    const token = useAuthStore.getState().token
+  async (error: AxiosError) => {
+    if (!shouldRefreshToken(error)) {
+      return Promise.reject(error)
+    }
 
-    // 只处理"当前会话"的 401：换账号登录后，旧 token 的迟到响应不应把新会话踢下线
-    const isCurrentSession = requestAuthorizationHeader(error?.config) === `Bearer ${token}`
+    const accessToken = await refreshAccessToken()
+    if (accessToken) {
+      return replayRequest(error.config as InternalAxiosRequestConfig)
+    }
 
-    if (isCurrentSession && shouldForceLogout(status, url)) {
-      useAuthStore.getState().logout()
-      if (window.location.pathname !== LOGIN_PATH) {
-        navigateTo(LOGIN_PATH, { replace: true })
-      }
+    // 续期失败（refresh_token 过期、已被登出撤销等）：按未登录处理
+    useAuthStore.getState().logout()
+    if (window.location.pathname !== LOGIN_PATH) {
+      navigateTo(LOGIN_PATH, { replace: true })
     }
 
     return Promise.reject(error)

@@ -41,10 +41,32 @@
 
 ### 3. 用户登出
 - **接口**: `POST /api/v1/auth/log-out`
-- **描述**: 用户登出，撤销令牌
+- **描述**: 用户登出，撤销整个会话（请求头中的 access_token 以及与之配对的 refresh_token）
 - **认证**: 需要 Bearer Token
 - **响应**:
   - 成功: `200 OK` - 登出成功消息
+
+### 4. 刷新访问令牌
+- **接口**: `POST /api/v1/auth/refresh`
+- **描述**: 用登录时下发的 refresh_token 换取新的 access_token（refresh_token 不轮换，可重复使用至其过期；`log-out` 会连同该 refresh_token 一起撤销）
+- **认证**: 无需 Authorization 头，凭请求体中的 refresh_token 校验
+- **请求参数**:
+  ```json
+  {
+    "refresh_token": "string (登录接口返回的 refresh_token)"
+  }
+  ```
+- **响应**:
+  - 成功: `200 OK` - 返回新的 access_token
+    ```json
+    {
+      "success": true,
+      "message": "Refresh Token Success!",
+      "detail": null,
+      "data": { "access_token": "string" }
+    }
+    ```
+  - 失败: `400 Bad Request` - 请求体缺失/格式错误；`401 Unauthorized` - refresh_token 无效或已过期
 
 ---
 

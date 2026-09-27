@@ -8,7 +8,7 @@ from typing import Any
 from datetime import timedelta, datetime, timezone
 
 from app.core.config import Config
-from app.constant.value.auth import JWT_ALGORITHM
+from app.constant.value.auth import JWT_ALGORITHM, SESSION_ID_KEY
 
 DEFAULT_ACCESS_TOKEN_EXPIRY = Config.auth.default_access_token_expiry
 DEFAULT_REFRESH_TOKEN_EXPIRY = Config.auth.default_refresh_token_expiry
@@ -20,6 +20,20 @@ password_hash = PasswordHash(
         BcryptHasher(),
     )
 )
+
+
+def generate_session_id() -> str:
+    """生成会话 id：一次登录（access + refresh）视为一个会话，刷新访问令牌不改变会话归属"""
+    return str(uuid.uuid4())
+
+
+def get_session_id(subject: Any) -> str | None:
+    """从令牌 subject 中取出会话 id；subject 异常或缺少该字段时返回 None"""
+    if not isinstance(subject, dict):
+        return None
+
+    session_id = subject.get(SESSION_ID_KEY)
+    return session_id if isinstance(session_id, str) else None
 
 
 def verify_password(

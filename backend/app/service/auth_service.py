@@ -22,6 +22,7 @@ from app.exception.errors import (
     AuthenticateException,
     TokenInvalidException,
     TokenExpiredException,
+    RefreshTokenInvalidException,
     UserNotFoundException,
     UserAlreadyExistsException
 )
@@ -97,6 +98,30 @@ class AuthService(SessionService):
 
         return user
 
+    def refresh_access_token(self, refresh_token: str) -> str:
+        """用刷新令牌换取新的访问令牌；刷新令牌本身保持不变，可重复使用至其过期"""
+        # 签名与 exp 校验：过期/被篡改的令牌在该步直接返回 None
+        if decode_token(refresh_token) is None:
+            raise RefreshTokenInvalidException
+
+        token_service = TokenService(token_repository)
+        token_detail = token_service.get_token(refresh_token)  # get_token已实现剔除过期token功能
+        # 未签发或已被撤销
+        if token_detail is None:
+            raise RefreshTokenInvalidException
+        # 访问令牌不能当刷新令牌使用，避免绕过较短的访问令牌有效期
+        if not token_detail.is_refresh:
+            raise RefreshTokenInvalidException
+
+        user = UserService(self.session).get_user_by_id(token_detail.user_id)
+        if user is None:
+            raise UserNotFoundException
+
+        # 沿用 refresh_token 的会话 id，登出时才能凭新 access_token 撤销该会话
+        access_token = token_service.create_and_store_access_token(user, session_id=token_detail.session_id)
+        security_logger.info(f"access token refreshed: user_id={user.id}")
+        return access_token
+
     @staticmethod
     def log_out(token: str | None) -> bool:
         token_service = TokenService(token_repository)
@@ -105,5 +130,7 @@ class AuthService(SessionService):
             raise TokenInvalidException
 
         user_logger.info(f"user logged out: user_id={token_detail.user_id}")
-        token_service.revoke_token(token)
+        # 按会话撤销：登出接口只提交 access_token，配对的 refresh_token 必须一并失效，
+        # 否则登出后仍能刷新出新的 access_token
+        token_service.revoke_token_session(token_detail)
         return True

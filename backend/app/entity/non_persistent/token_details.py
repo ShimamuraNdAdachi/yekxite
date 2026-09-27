@@ -13,6 +13,8 @@ class TokenDetails:
     expiry: datetime
     is_refresh: bool
     created_at: datetime
+    # 会话 id：与 value（令牌 subject）中的 session_id 一致，便于按会话批量撤销配对的令牌
+    session_id: str | None = None
 
     def is_expired(self) -> bool:
         """判断令牌是否过期"""

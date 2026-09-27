@@ -14,22 +14,12 @@ interface ResultBody {
   detail?: unknown
 }
 
-/** 认证接口前缀：这些接口自身的 401 表示"账号密码错误"，不应触发登出跳转 */
+/** 认证接口前缀：这些接口自身的 401 表示"账号密码错误"，不应触发续期重放或登出跳转 */
 export const AUTH_ENDPOINT_PREFIX = '/auth/'
 
 /** 请求 url 是否属于认证接口（url 为 axios config.url，即 baseURL 之后的相对路径） */
 export function isAuthEndpoint(url?: string): boolean {
   return typeof url === 'string' && url.startsWith(AUTH_ENDPOINT_PREFIX)
-}
-
-/**
- * 是否应当因 401 强制登出并跳转登录页。
- *
- * 排除认证接口：登录/注册失败同样是 401，若在此分支登出并跳转，会把用户
- * 从登录页刷走，也丢失已填写的表单（frontend-issues.md F10）。
- */
-export function shouldForceLogout(status: number | undefined, url?: string): boolean {
-  return status === 401 && !isAuthEndpoint(url)
 }
 
 /**

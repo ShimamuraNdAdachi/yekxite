@@ -29,7 +29,7 @@
 | F7 | **Medium** | `deleting: Set<string>` 混用文件 ID 与文件夹 ID | `pages/DrivePage.tsx:39,363,400` |
 | F8 | **Medium** | 错误消息提取重复 8 处，另有 2 处 `catch {` 丢弃服务端消息 | 5 个 page + `LoginPage`/`RegisterPage`；`AdminUsersPage:48`、`MyArticlesPage:55` |
 | F9 | **Medium** | eslint 门禁为红：5 errors + 2 warnings | `AdminUsersPage:36`、`ArticleDetailPage:32`、`DrivePage:62,67,68`、`MyArticlesPage:41` |
-| F10 | **Medium** | `refresh_token` 存了从不使用；401 直接 `window.location.href` | `store/authStore.ts:34`、`api/client.ts:35` |
+| F10 | **Medium** | `refresh_token` 存了从不使用；401 直接 `window.location.href` | `store/authStore.ts:34`、`api/client.ts:35`（已修复：401 静默续期并重放，见 F10 小节） |
 | F11 | **Low** | 死 API 覆盖与近重复类型 | `api/file.ts`、`api/folder.ts`、`api/article.ts`、`types/index.ts` |
 | F12 | **Low** | `useAuthStore()` 未用 selector，每次写入都重渲染 Navbar | `components/Navbar.tsx:24`、`pages/ProfilePage.tsx:14` |
 | F13 | **Low** | 无大小/类型预校验；`strategy`/`headers` 声明了但没用 | `utils/file.ts:81-92`、`types/index.ts:127-144` |
@@ -214,6 +214,12 @@ if (error.response?.status === 401) {
 
 **修复方向**：实现刷新 + 重试（或彻底去掉 refresh token 存储）；改用路由跳转；把 auth 接口排除在登出分支外。
 
+> **已修复**：后端补上 `POST /api/v1/auth/refresh`（且 `log-out` 会按会话一并撤销配对的 refresh_token），前端随即接入静默续期：
+> - `store/authStore.ts` 恢复持久化 `refresh_token`，新增 `setToken()` 供续期时只替换 access_token（不动已加载的用户信息）
+> - 新增 `api/tokenRefresh.ts`：用**独立 axios 实例**调 `/auth/refresh`（公开接口，且避免刷新自身的 401 再次进入 401 分支造成递归），并以模块级 Promise 做**单飞**——并发 401 只发一次刷新
+> - `api/client.ts` 的响应拦截器：401 且属于当前会话、非认证接口、未重放过 → 续期成功后用新令牌**重放原请求**（标记 `_retried`，最多一次）；续期失败才登出并按原 F10 的方式路由跳登录页
+> - 用例：`api/tokenRefresh.test.ts`（刷新状态机 + 拦截器重放/失败登出/认证接口排除/迟到 401/防循环/并发共用一次续期）、`store/authStore.test.ts`、`api/auth.test.ts`（`refresh`）、`utils/http.test.ts`（移除已废弃的 `shouldForceLogout`）
+
 ---
 
 ### F7 — `deleting` 集合混用两种 ID（Medium）
@@ -283,6 +289,8 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 | **B5** | `deleting` 加命名空间；修 eslint 5 errors / 2 warnings | F7、F9 |
 | **B6** | 抽 `<FolderRow>` / `<FileRow>` / `<Breadcrumbs>`，`DrivePage` 拆到 ~150 行；合并两个 delete handler | F6、F17 |
 | **B7** | 决定 refresh token 的去留；401 改路由跳转 | F10 |
+
+> 后端已提供 `POST /api/v1/auth/refresh`（见 `docs/zh/api.md` 认证模块第 4 条），B7 的"实现刷新 + 重试"现在可直接对接；若选择不保留 refresh token，则该接口暂无人调用。
 | **B8** | 清理死 API 与重复类型；zustand selector；a11y；`prose`；密码提示 | F11、F12、F14、F15、F16 |
 
 **风险提示**：B1/B6 会大改 `DrivePage.tsx`。该组件**当前没有任何测试**（`web/src` 只有 `utils/file.test.ts` 与 `api/*.test.ts` 单测，无组件测试），且 `vite.config.ts` 用的是 `environment: 'node'` + `include: ['src/**/*.test.ts']`，未装 jsdom / Testing Library —— **重构前需要先补测试基建**，否则无法验证行为未变。

@@ -7,6 +7,7 @@ AUTH_URL: Final[str] = "auth"
 SIGN_IN_URL: Final[str] = "sign-in"
 SIGN_UP_URL: Final[str] = "sign-up"
 LOG_OUT_URL: Final[str] = "log-out"
+REFRESH_TOKEN_URL: Final[str] = "refresh"
 
 USER_URL: Final[str] = "user"
 USER_ME_URL: Final[str] = "me"
