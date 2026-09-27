@@ -13,7 +13,8 @@
  * - /drive/:folderId → 进入指定文件夹
  *
  * 数据加载、上传流程与列表行分别收敛到 useDirectory / useFileUpload 与
- * components/drive/*，本组件只负责组合与交互（frontend-issues.md F6）。
+ * components/drive/*，本组件只负责组合与交互（frontend-issues.md F6）；
+ * 内层内容组件按目录 key 重建，避免旧目录的交互状态残留（F2）。
  */
 
 import { useCallback, useState } from 'react'
@@ -41,9 +42,26 @@ export default function DrivePage() {
   const { folderId } = useParams<{ folderId?: string }>()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
+  if (!isAuthenticated) {
+    return (
+      <div className="text-center py-16">
+        <p className="text-gray-400 text-lg">请登录后访问云盘</p>
+        <Link to="/login" className="text-purple-600 hover:text-purple-700 font-medium mt-2 inline-block">
+          前往登录
+        </Link>
+      </div>
+    )
+  }
+
+  // key 让页面在切换目录时整体重建：上一个目录的失败提示、删除中状态与确认框不会带到新目录
+  // （frontend-issues.md F2：成功导航后不应残留旧操作的错误横幅）
+  return <DriveDirectory key={folderId ?? ROOT_FOLDER_ID} folderId={folderId} />
+}
+
+function DriveDirectory({ folderId }: { folderId?: string }) {
   // URL 即当前目录：根目录用后端约定的哨兵 'home'
   const folderKey = folderId || ROOT_FOLDER_ID
-  const { data, loading, error: loadError, reload } = useDirectory(folderKey, isAuthenticated)
+  const { data, loading, error: loadError, reload } = useDirectory(folderKey, true)
 
   // 交互类操作的错误（新建/删除/下载），与目录加载错误分开
   const [actionError, setActionError] = useState('')
@@ -125,17 +143,6 @@ export default function DrivePage() {
     },
     [reload],
   )
-
-  if (!isAuthenticated) {
-    return (
-      <div className="text-center py-16">
-        <p className="text-gray-400 text-lg">请登录后访问云盘</p>
-        <Link to="/login" className="text-purple-600 hover:text-purple-700 font-medium mt-2 inline-block">
-          前往登录
-        </Link>
-      </div>
-    )
-  }
 
   const folders = data?.folder_list ?? []
   const files = data?.file_list ?? []

@@ -334,11 +334,11 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 | # | 处理方式 |
 |---|---|
 | F1 | `main.tsx` 启动即 `void ensureCurrentUser()`，登录成功后 `LoginPage` 再拉一次；store 新增 `userStatus`；`RequireRole` 在用户信息未就绪时渲染加载态（失败给重试），不再直接重定向；Navbar/ProfilePage 共享同一份状态，ProfilePage 的 `loading` 卡死路径一并消除 |
-| F2 | `useDirectory` 用 AbortController + `state.key` 归属判定：旧请求的回调即使到达也不会显示，切换目录瞬间不展示上一个目录内容；请求开始（reload）清 error |
+| F2 | `useDirectory` 用 AbortController + `state.key` 归属判定：旧请求的回调即使到达也不会显示，切换目录瞬间不展示上一个目录内容；请求开始（reload）清 error；DrivePage 的内容组件按 `key={folderId}` 重建，旧目录的失败横幅、删除中状态与确认框不会残留 |
 | F3 | HomePage / ProfilePage / ArticleDetailPage / ArticleEditorPage 全部补 `error` 状态 + `ErrorAlert` + 重试；空态/404 只在请求成功时展示；编辑页原文加载失败时**不渲染表单**，避免空白表单覆盖原文 |
 | F4 | `useFileUpload` 检查 `createUploadProof` 的 `success` 与 `data.instant`，失败 `setError` 并**不刷新目录** |
 | F5 | `ArticleDetailPage` 未登录直接走 `articleApi.publicShow`；已登录先试 `show`，失败回退 `publicShow`；只有明确"不存在"才显示未找到，其余显示错误与重试 |
-| F6 | `DrivePage` 392 → 244 行、state 12 → 4；逻辑拆到 `useDirectory` / `useFileUpload`，列表行与面包屑、新建文件夹表单拆成组件；两个 delete handler 合并为一个 `handleDelete(target)` |
+| F6 | `DrivePage` 392 → 250 行、state 12 → 4（清单建议的 ~150 行为参考值，未强压）；逻辑拆到 `useDirectory` / `useFileUpload`，列表行与面包屑、新建文件夹表单拆成组件；两个 delete handler 合并为一个 `handleDelete(target)` |
 | F7 | 删除中集合的 key 改为 `${kind}:${id}`（`folder:` / `file:` 命名空间），不再互相禁用 |
 | F8 | 统一 `getErrorMessage(err, fallback)`（detail → message → Error.message → fallback，兼容 OSS 错误）；5 个 page + Login/Register 全部复用；`MyArticlesPage` / `AdminUsersPage` 的裸 `catch {` 改为 `catch (err)` 并取服务端文案 |
 | F9 | eslint 恢复 exit 0：effect 内不再同步 setState（改为取消标志 + reloadToken），依赖数组补齐 |
@@ -356,4 +356,13 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 - 新增 devDependencies：`jsdom`、`@testing-library/react`、`@testing-library/dom`
 - `vite.config.ts` 的 `test.include` 扩展为 `src/**/*.test.{ts,tsx}`，默认仍为 node 环境，DOM 用例在文件顶部用 `// @vitest-environment jsdom` 声明
 - 新增用例：`utils/http.test.ts`（错误文案优先级、401 判定）、`hooks/useDirectory.test.tsx`（切换目录竞态、迟到响应丢弃、错误与重试、卸载中止）、`hooks/useFileUpload.test.tsx`（秒传证明失败/成功、缺签名、超限预校验、OSS 失败）；`utils/file.test.ts` 增补 `validateUploadFile` 与 `strategy=put` 用例
+
+### 6.4 与清单"修复方向"的偏差（需产品/后端确认）
+
+| # | 偏差 | 原因 |
+|---|---|---|
+| F10 | ~~未实现"刷新 + 重试"，改为彻底去掉 refresh_token 存储（清单给出的第二选项）~~ **后端补上 refresh 接口后，已按清单首选方案实现"刷新 + 重试"**（见 F10 小节） | 当时的偏差原因是后端只有 sign-up / sign-in / log-out，没有 refresh 接口，无法实现静默续期 |
+| F13 | `allowed_types` 未在前端强制，`<input type="file">` 也未加 `accept` | 后端 `/drive/file/upload/config` 返回的占位白名单（`["video/mp4","application/zip"]`）并非真实策略且服务端不校验，强制会挡住正常上传；`max_file_size` / `disallowed_types` 已强制 |
+| F15 | 未安装 `@tailwindcss/typography`，改为移除 no-op 的 `prose` 并显式排版 | 避免为单个类新增依赖；若希望继续用 Markdown 风格排版，需装插件并在 `index.css` 里 `@plugin` |
+| F16 | 占位符已改为与后端一致（3-20）；"密码强度弱"提示仍不阻止提交 | 该提示本就是建议性的（代码注释已说明），如需阻止提交需另行确认策略 |
 
