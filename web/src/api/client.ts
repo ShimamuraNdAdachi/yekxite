@@ -8,6 +8,7 @@
  *
  * 401 分支的要点（frontend-issues.md F10）：
  * - 只处理"当前会话"的 401：换账号登录后，旧 token 的迟到响应不应把新会话踢下线
+ *   （续期期间会话被更换时，同样不登出、不写入旧令牌）
  * - 排除认证接口自身：登录/注册失败的 401 不触发刷新与登出
  * - 每个请求只重放一次（config._retried），避免刷新后仍 401 时无限循环
  * - 并发 401 由 tokenRefresh 的单飞控制合并为一次刷新
@@ -44,6 +45,15 @@ client.interceptors.request.use((config) => {
 })
 
 /**
+ * 该请求是否仍属于当前会话：Authorization 头与 store 中的 access_token 一致。
+ * 用于把"上一会话的迟到 401"（换账号/登出后旧请求才返回）排除在外。
+ */
+function isCurrentSessionRequest(config?: { headers?: unknown }): boolean {
+  const token = useAuthStore.getState().token
+  return !!token && requestAuthorizationHeader(config) === `Bearer ${token}`
+}
+
+/**
  * 该 401 是否值得尝试续期：
  * 属于当前会话、不是认证接口自身、且本次请求还没重放过。
  */
@@ -53,10 +63,7 @@ function shouldRefreshToken(error: AxiosError): boolean {
   if (isAuthEndpoint(error.config?.url)) return false
   if ((error.config as RetriableConfig | undefined)?._retried) return false
 
-  const token = useAuthStore.getState().token
-  if (!token) return false
-
-  return requestAuthorizationHeader(error.config) === `Bearer ${token}`
+  return isCurrentSessionRequest(error.config)
 }
 
 /** 用刷新后的新令牌重放原请求（请求拦截器会重新附上 Authorization 头） */
@@ -75,6 +82,11 @@ client.interceptors.response.use(
     const accessToken = await refreshAccessToken()
     if (accessToken) {
       return replayRequest(error.config as InternalAxiosRequestConfig)
+    }
+
+    // 续期失败：期间若已登出或换账号，这是上一会话的迟到 401，不能把新会话踢下线
+    if (!isCurrentSessionRequest(error.config)) {
+      return Promise.reject(error)
     }
 
     // 续期失败（refresh_token 过期、已被登出撤销等）：按未登录处理

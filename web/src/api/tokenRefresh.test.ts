@@ -116,6 +116,34 @@ describe('refreshAccessToken', () => {
 
     expect(refreshPost).toHaveBeenCalledTimes(2)
   })
+
+  it('续期期间会话已更换：不把旧会话的令牌写回', async () => {
+    signIn() // 会话 A
+    let resolveRefresh: (value: unknown) => void = () => {}
+    refreshPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        }),
+    )
+
+    const pending = refreshAccessToken()
+
+    // 刷新在飞时换账号登录（会话 B）
+    useAuthStore.getState().setAuth({
+      access_token: 'token-B',
+      refresh_token: 'refresh-B',
+      user_id: 2,
+      user_name: 'bob',
+    })
+
+    resolveRefresh(refreshResponse('token-A2'))
+
+    await expect(pending).resolves.toBeNull()
+    expect(useAuthStore.getState().token).toBe('token-B')
+    expect(useAuthStore.getState().refreshToken).toBe('refresh-B')
+    expect(localStorage.getItem('access_token')).toBe('token-B')
+  })
 })
 
 describe('client 响应拦截器（401 续期重放）', () => {
@@ -240,5 +268,41 @@ describe('client 响应拦截器（401 续期重放）', () => {
     expect(b.status).toBe(200)
     expect(refreshPost).toHaveBeenCalledTimes(1)
     expect(adapter).toHaveBeenCalledTimes(4)
+  })
+
+  it('续期期间换账号：不登出新会话', async () => {
+    adapter.mockRejectedValueOnce(axios401(authorizedConfig()))
+    let resolveRefresh: (value: unknown) => void = () => {}
+    refreshPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        }),
+    )
+
+    // 先接住 rejection，避免用例结束前出现 unhandled rejection
+    const outcome = client
+      .get('/drive/folder/home/items')
+      .then(() => null)
+      .catch((err: unknown) => err as Error)
+
+    await vi.waitFor(() => expect(refreshPost).toHaveBeenCalledTimes(1))
+
+    // 刷新在飞时换账号登录（会话 B）
+    useAuthStore.getState().setAuth({
+      access_token: 'token-B',
+      refresh_token: 'refresh-B',
+      user_id: 2,
+      user_name: 'bob',
+    })
+    resolveRefresh(refreshResponse('token-A2'))
+
+    expect((await outcome)?.message).toBe('Unauthorized')
+    // 新会话不受影响：既没被登出，也没被写入旧令牌
+    expect(useAuthStore.getState().token).toBe('token-B')
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(navigateTo).not.toHaveBeenCalled()
+    // 旧请求也没有被重放
+    expect(adapter).toHaveBeenCalledTimes(1)
   })
 })

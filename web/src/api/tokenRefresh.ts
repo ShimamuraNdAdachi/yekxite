@@ -48,6 +48,11 @@ export function refreshAccessToken(): Promise<string | null> {
       if (!accessToken) {
         return null
       }
+      // 续期期间会话可能已经更换（登出 / 换账号登录）：此时写入旧会话的令牌会把新会话顶掉，
+      // 因此以"发起刷新时使用的 refresh_token 是否仍是当前值"为准，丢弃过期结果。
+      if (useAuthStore.getState().refreshToken !== refreshToken) {
+        return null
+      }
       useAuthStore.getState().setToken(accessToken)
       return accessToken
     })

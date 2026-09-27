@@ -309,7 +309,7 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 
 ## 6. 修复记录（本次已处理）
 
-按第 4 节的批次实施，验证结果：`npx eslint .` → exit 0；`npx tsc -b` → exit 0；`npm run test` → 50 passed（9 个测试文件）；`npm run build` → 成功。
+按第 4 节的批次实施，验证结果（含 F10 的静默续期改造）：`npx eslint .` → exit 0；`npx tsc -b` → exit 0；`npm run test` → 67 passed（11 个测试文件）；`npm run build` → 成功。
 
 ### 6.1 新增文件
 
@@ -325,7 +325,9 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 | `web/src/components/ErrorAlert.tsx` | 统一错误条（`role="alert"`，可选重试/关闭） |
 | `web/src/components/ConfirmDialog.tsx` | 无障碍确认对话框，替代 `window.confirm()` |
 | `web/src/components/NavigationBridge.tsx` | 把 `useNavigate` 注入 axios 拦截器（避免整页重载） |
-| `web/src/utils/http.ts` | `getErrorMessage()` / `isAuthEndpoint()` / `shouldForceLogout()` / `isNotFoundError()` |
+| `web/src/utils/http.ts` | `getErrorMessage()` / `isAuthEndpoint()` / `requestAuthorizationHeader()` / `isNotFoundError()`（`shouldForceLogout()` 在接入静默续期后废弃移除） |
+| `web/src/api/tokenRefresh.ts` | access_token 静默续期：独立 axios 实例 + 单飞 + 会话更换保护（F10 后续改动） |
+| `web/src/store/authStore.test.ts`、`web/src/api/tokenRefresh.test.ts` | 令牌存储与"续期 + 重放"状态机用例 |
 | `web/src/utils/navigation.ts` | `navigateTo()` 路由跳转桥 |
 | `web/src/constants.ts` | `ROOT_FOLDER_ID = 'home'`（对齐后端 `ROOT_FOLDER_NAME`） |
 
@@ -342,7 +344,7 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 | F7 | 删除中集合的 key 改为 `${kind}:${id}`（`folder:` / `file:` 命名空间），不再互相禁用 |
 | F8 | 统一 `getErrorMessage(err, fallback)`（detail → message → Error.message → fallback，兼容 OSS 错误）；5 个 page + Login/Register 全部复用；`MyArticlesPage` / `AdminUsersPage` 的裸 `catch {` 改为 `catch (err)` 并取服务端文案 |
 | F9 | eslint 恢复 exit 0：effect 内不再同步 setState（改为取消标志 + reloadToken），依赖数组补齐 |
-| F10 | 后端无 refresh 接口，故**彻底去掉 refresh_token 存储**（登出时顺带清理旧值）；401 改走 React Router 跳转（不再整页重载），并排除 `/auth/*` 自身 |
+| F10 | 后端补齐 `POST /auth/refresh` 后，按清单**首选方案**实现"静默续期 + 重放"：store 恢复持久化 refresh_token 并新增 `setToken()`；`api/tokenRefresh.ts` 用独立实例 + 单飞续期；`api/client.ts` 在 401（属于当前会话、非认证接口、未重放过）时续期并重放一次，失败才登出；跳转仍走 React Router（不用 `window.location.href`）。**会话保护**：续期期间若发生登出/换账号，既不写回旧令牌也不把新会话踢下线 |
 | F11 | 删除零调用 API：`fileApi.getFileData` / `folderApi.getFolderData` / `articleApi.allId`（含各自单测）；删除近重复类型 `DriveFileShow`（保留 `FileDataShow`）；`MyArticlesPage` 改用 `ArticlePrivate` 标注 |
 | F12 | Navbar 与 ProfilePage 改用 selector 订阅（`s.isAuthenticated` / `s.user` / `s.logout`） |
 | F13 | 上传前调用 `loadUploadConfig()`（会话内缓存）做预校验：`max_file_size` 与 `disallowed_types` 生效；`uploadToOss` 依据 `strategy` 选择 PostObject 表单或原始字节 PUT，并透传签名 `headers`。**例外**：`allowed_types` 未在前端强制 —— 后端 `/drive/file/upload/config` 目前返回占位白名单（`["video/mp4","application/zip"]`）且服务端不校验，强制会挡住正常上传；待后端给出真实白名单后再启用 |
@@ -355,7 +357,8 @@ disabled={deleting.has(folder.id)}  /  disabled={deleting.has(file.id)}   // :36
 
 - 新增 devDependencies：`jsdom`、`@testing-library/react`、`@testing-library/dom`
 - `vite.config.ts` 的 `test.include` 扩展为 `src/**/*.test.{ts,tsx}`，默认仍为 node 环境，DOM 用例在文件顶部用 `// @vitest-environment jsdom` 声明
-- 新增用例：`utils/http.test.ts`（错误文案优先级、401 判定）、`hooks/useDirectory.test.tsx`（切换目录竞态、迟到响应丢弃、错误与重试、卸载中止）、`hooks/useFileUpload.test.tsx`（秒传证明失败/成功、缺签名、超限预校验、OSS 失败）；`utils/file.test.ts` 增补 `validateUploadFile` 与 `strategy=put` 用例
+- 新增用例：`utils/http.test.ts`（错误文案优先级、auth 接口判定、Authorization 头读取）、`hooks/useDirectory.test.tsx`（切换目录竞态、迟到响应丢弃、错误与重试、卸载中止）、`hooks/useFileUpload.test.tsx`（秒传证明失败/成功、缺签名、超限预校验、OSS 失败）；`utils/file.test.ts` 增补 `validateUploadFile` 与 `strategy=put` 用例
+- F10 续期改造的用例：`api/tokenRefresh.test.ts`（换取新令牌、无 refresh_token、刷新失败、缺字段、单飞、会话更换时丢弃结果；拦截器的重放、失败登出、认证接口排除、迟到 401 排除、防循环、并发共用一次续期、续期期间换账号不登出新会话）、`store/authStore.test.ts`（setAuth / setToken / logout 的令牌与用户信息边界）
 
 ### 6.4 与清单"修复方向"的偏差（需产品/后端确认）
 
