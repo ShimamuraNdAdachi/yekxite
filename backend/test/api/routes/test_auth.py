@@ -74,6 +74,27 @@ class TestSignIn:
         assert res.status_code == status.HTTP_200_OK
 
 
+class TestCurrentUser:
+    """受保护接口只认 access_token，refresh_token 不能当凭证使用"""
+
+    ME_URL = f"/{API_URL}/{V1_URL}/user/me"
+
+    def test_access_token_accepted(self, test_client):
+        _, token_data = register_and_login_with_tokens(test_client)
+        res = test_client.post(
+            self.ME_URL, headers={"Authorization": f"Bearer {token_data['access_token']}"}
+        )
+        assert res.status_code == status.HTTP_200_OK
+
+    def test_refresh_token_rejected(self, test_client):
+        _, token_data = register_and_login_with_tokens(test_client)
+        res = test_client.post(
+            self.ME_URL, headers={"Authorization": f"Bearer {token_data['refresh_token']}"}
+        )
+        assert res.status_code == status.HTTP_401_UNAUTHORIZED
+        assert res.json()["success"] is False
+
+
 class TestLogOut:
     def test_log_out_success(self, test_client):
         _, token = register_and_login(test_client)

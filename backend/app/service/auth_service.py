@@ -83,6 +83,24 @@ class AuthService(SessionService):
         return UserResponse(user)
 
     def get_current_user_by_token(self, token: str):
+            """按访问令牌解析当前用户"""
+            if decode_token(token) is None:
+                raise TokenInvalidException
+    
+            token_detail = TokenService(token_repository).get_token(token)  # get_token已实现剔除过期token功能
+            if token_detail is None:
+                raise TokenExpiredException
+            if token_detail.is_expired():
+                raise TokenExpiredException
+    
+            user = UserService(self.session).get_user_by_id(token_detail.user_id)
+            if user is None:
+                raise UserNotFoundException
+    
+            return user
+    
+    def get_current_user_by_access_token(self, token: str):
+        """按访问令牌解析当前用户；refresh_token 不能用于访问受保护接口"""
         if decode_token(token) is None:
             raise TokenInvalidException
 
@@ -91,6 +109,9 @@ class AuthService(SessionService):
             raise TokenExpiredException
         if token_detail.is_expired():
             raise TokenExpiredException
+        # 与 refresh_access_token 对称：访问令牌不接受 refresh_token，避免较长的刷新有效期被当成通行证
+        if token_detail.is_refresh:
+            raise TokenInvalidException
 
         user = UserService(self.session).get_user_by_id(token_detail.user_id)
         if user is None:

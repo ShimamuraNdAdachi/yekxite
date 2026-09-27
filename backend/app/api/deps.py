@@ -25,7 +25,7 @@ TokenDep = Annotated[str, Depends(oauth2_scheme)]
 
 
 def get_current_user(session: SessionDep, token: TokenDep):
-    return AuthService(session).get_current_user_by_token(token)
+    return AuthService(session).get_current_user_by_access_token(token)
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
