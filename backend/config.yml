@@ -33,6 +33,17 @@ local_storage:
 
 cleanup:
   expired_tokens_clean_up_time: 10
+  stale_multipart_clean_up_time: 600   # 秒：清理超时未完成的分片上传
+
+
+encryption:
+  enabled: true                      # 加密上传总开关；false 时仅保留明文表单上传
+  algorithm: AES-256-GCM-CHUNKED
+  master_key_version: 1
+  min_part_size: 102400              # 100KiB，OSS 非末块分片下限
+  default_part_url_batch_size: 20    # 建任务时返回的首批分片 URL 数量
+  max_part_url_batch_size: 100       # 单次请求可申请的分片 URL 上限
+  dedup_enabled_for_encrypted: false # 加密文件是否参与秒传去重（默认关闭）
 
 
 oss:

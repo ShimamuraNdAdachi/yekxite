@@ -16,26 +16,30 @@
 
 ```
 backend/app/
-  api/routes/drive/file/upload.py   # 上传路由（config / task）
+  api/routes/drive/file/upload.py   # 上传路由（config / task / proof / multipart/*）
   api/routes/drive/file/file.py     # 文件数据 / 删除 / 下载链接
   api/routes/drive/folder/folder.py # 文件夹管理
   api/routes/article.py             # 文章接口（list/create/show/public-show 等）
-  service/file_upload_service.py        # 通用上传编排（注册任务 → 直传签名 → 回调落地）
+  service/file_upload_service.py        # 通用上传编排（注册任务 → 直传签名 → 回调/加密分片落地）
   service/drive_file_upload_service.py  # 云盘上传门面（固定 DRIVE_FILE 场景，转发到通用服务）
+  service/file_encryption_service.py    # 文件加密元数据（DEK 包裹/解包、下载解密参数）
   service/upload/                       # 场景处理器（协议 + 注册表 + 云盘场景）
   service/upload_callback_service.py    # OSS 回调入口（统一走通用服务，按 task.scene 落地）
-  service/upload_task_service.py        # 上传会话状态机
-  service/storage/                  # 存储 facade（OSS / 数据库 backend）
-  entity/persistent/upload_task.py  # 上传会话（持久化，记录 2 小时过期时间，当前不强制）
-  core/config.py                    # 全局配置（最大文件 50GB 等，读 config.yml/.env）
+  service/upload_task_service.py        # 上传会话状态机（含超时分片任务查询）
+  service/storage/                  # 存储 facade（OSS / 数据库 backend，含 OSS Multipart）
+  entity/persistent/upload_task.py  # 上传会话（持久化，记录 2 小时过期时间）
+  entity/persistent/file_encryption.py  # 文件加密元数据（独立新表，加密即存在行，无需迁移）
+  core/config.py                    # 全局配置（最大文件 50GB、加密开关等，读 config.yml/.env）
+  scheduled_task/tasks.py           # 定时任务（token 清理 / 超时分片上传清理）
 web/src/
   pages/DrivePage.tsx               # 云盘主页面（只做组合与交互）
   hooks/useDirectory.ts             # 目录加载（可中止请求、防切换竞态）
-  hooks/useFileUpload.ts            # 上传流程（预校验 → MD5 → 秒传证明/直传）
+  hooks/useFileUpload.ts            # 上传流程（预校验 → MD5 → 秒传证明/直传，或加密分片上传）
   hooks/useCurrentUser.ts           # 启动时加载当前用户信息
   components/drive/                 # Breadcrumbs / FolderRow / FileRow / CreateFolderForm
-  api/file.ts                       # 上传 API 封装
-  utils/file.ts                     # 文件工具（MD5 计算、OSS 直传）
+  api/file.ts                       # 上传 API 封装（含 multipart 四个接口）
+  utils/crypto.ts                   # 客户端分块 AES-GCM（与后端逐字节一致的加密布局）
+  utils/file.ts                     # 文件工具（MD5 计算、OSS 直传、加密分片上传、下载解密）
   utils/http.ts                     # 错误文案提取与 401 判定
   types/index.ts                    # 全局类型定义
 ```

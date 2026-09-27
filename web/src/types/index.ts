@@ -140,6 +140,39 @@ export interface UploadConfig {
   max_chunks: number
   allowed_types: string[]
   disallowed_types: string[]
+  /** 服务端是否开启加密上传（关闭时不展示加密开关） */
+  encryption_enabled?: boolean
+  encryption_algorithm?: string
+  /** OSS 非末块分片最小字节数 */
+  min_part_size?: number
+  /** 建任务时返回的首批分片 URL 数量 */
+  part_url_batch_size?: number
+}
+
+/** 单个分片的上传预签名地址（backend/app/schema/response/multipart_upload.py） */
+export interface PartUrl {
+  part_number: number
+  url: string
+  method: 'PUT'
+  headers: Record<string, string>
+  expires_at: string
+}
+
+/** 加密分片上传参数（随上传任务返回） */
+export interface MultipartUploadInfo {
+  algorithm: string
+  /** base64 编码的 DEK */
+  key: string
+  /** hex 编码的每文件随机前缀（8 字节） */
+  content_nonce: string
+  chunk_size: number
+  chunk_count: number
+  plaintext_size: number
+  ciphertext_size: number
+  part_url_batch_size: number
+  /** 首批 part_urls 覆盖 1..next_part_number-1 */
+  next_part_number: number
+  part_urls: PartUrl[]
 }
 
 /** OSS 直传签名（backend/app/schema/response/upload_signature.py） */
@@ -151,6 +184,20 @@ export interface UploadSignature {
   strategy: 'form' | 'put' | 'multipart'
   headers: Record<string, string>
   form_data: Record<string, string>
+  /** strategy='multipart' 时携带：客户端加密分片上传参数 */
+  multipart?: MultipartUploadInfo
+}
+
+/** 下载解密参数（backend/app/schema/response/encryption_metadata.py） */
+export interface EncryptionMetadata {
+  algorithm: string
+  /** base64 编码的 DEK */
+  key: string
+  content_nonce: string
+  chunk_size: number
+  chunk_count: number
+  plaintext_size: number
+  ciphertext_size: number
 }
 
 /** 秒传持有证明挑战（backend/app/schema/response/possession_challenge.py） */
@@ -164,7 +211,7 @@ export interface PossessionChallenge {
 
 /** 创建上传任务响应：命中已有内容返回 { challenge }，否则返回 { upload_id, signature } */
 export interface UploadTaskResult {
-  upload_id?: string
+  upload_id?: number
   signature?: UploadSignature
   challenge?: PossessionChallenge
 }
@@ -186,6 +233,8 @@ export interface DownloadURL {
   url: string
   method: 'GET'
   expires_at: string
+  /** 加密文件携带解密参数；明文文件为 undefined */
+  encryption?: EncryptionMetadata
 }
 
 // ========== Folder ==========

@@ -16,8 +16,29 @@
 - **秒传命中不再直接绑定**：服务端签发「持有证明」挑战，从 OSS 随机抽样一个字节区间预计算 `sha256(challenge_token || 区间字节)`，客户端必须证明自己真正持有该内容才能复用已有对象，防止仅凭哈希越权读取他人文件（IDOR）
 - 抽样块大小 / 挑战过期 / 限流参数见 `Config.local_storage.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
-- 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.local_storage.upload.default_file_upload_session_expiry`）；**过期目前只记录不强制**——`handle_callback` 不校验 `expired_at`，也没有清理任务
-- 文件**整体直传**（不做分片）；`Config.local_storage.chunk.*` 里的分片大小 5MB、最大文件 50GB 是历史遗留配置，当前前端**并未调用上传配置接口**，因此没有客户端大小预校验（后端仍会按 `default_max_file_size` 校验 `file_size`）
+- 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.local_storage.upload.default_file_upload_session_expiry`）；明文路径的 `handle_callback` 仍不校验 `expired_at`，但**加密分片路径会强制校验**（`part-urls`/`complete` 均拒绝过期任务），并由 `clean_up_stale_multipart_uploads_tasks` 定时清理超时未完成的分片（`Config.cleanup.stale_multipart_clean_up_time`）
+- 明文文件**整体直传**（不做分片），`Config.local_storage.chunk.*` 的分片大小/最大文件对明文路径仍是历史遗留配置；加密上传则按 `default_chunk_size` 分块并对接 OSS Multipart Upload
+- 前端会调用 `/upload/config` 做上传前预校验（大小上限 / 类型黑名单，配置获取失败时跳过，最终准入仍由后端判定）
 - 下载链接由 OSS 预签名生成（`GET /drive/file/download-url`），bucket 以数据库 `FileEntity.uri` 解析为准；上传 bucket 来自 env `OSS_BUCKET`
 - 文件元信息存 `file` 表（`FileEntity`），与用户的归属关系存 `drive_file_share` 表（owner/editor/viewer）
-- 上传逻辑分层：通用 `FileUploadService` 负责 FileEntity / UploadTask / OSS / 秒传，场景差异由 `UploadSceneHandler` 注入（见 `service/upload/`）；`UploadTask.context`（JSON 列）承载场景专属数据（云盘 `parent_folder_id` 等），云盘门面 `DriveFileUploadService` 固定 `DRIVE_FILE` 场景并转发到通用服务
+- 上传逻辑分层：通用 `FileUploadService` 负责 FileEntity / UploadTask / OSS / 秒传，场景差异由 `UploadSceneHandler` 注入（见 `service/upload/`）；`UploadTask.context`（JSON 列）承载场景专属数据（云盘 `parent_folder_id`、加密参数与 OSS upload_id 等），云盘门面 `DriveFileUploadService` 固定 `DRIVE_FILE` 场景并转发到通用服务
+
+## 加密上传（客户端分块 AES-GCM + OSS Multipart）
+
+由 `/upload/config` 返回的 `encryption_enabled` 决定前端是否展示「加密上传」开关（服务端开关为 `Config.encryption.enabled`）。
+
+1. POST `/upload/multipart/task` → 创建加密任务：后端生成每文件 32 字节 DEK（`os.urandom`）与 8 字节 `content_nonce`，用 `E2EE_MASTER_KEY` 包裹后暂存任务上下文，`InitiateMultipartUpload` 拿到 OSS `upload_id`，返回加密参数（`signature.strategy = "multipart"`）+ **首批**分片预签名 URL
+2. 客户端逐块：`file.slice()` → AES-GCM 加密（IV = `content_nonce(8) ‖ uint32_be(chunk_index)`，AAD = `"ykx1" ‖ nonce ‖ index`，密文 = 明文 + 16 字节 tag）→ `PUT` 到预签名分片地址；内存中同时只持有一个密文分块
+3. 首批地址用尽时 POST `/upload/multipart/part-urls` 按批（上限 `Config.encryption.max_part_url_batch_size`）申请
+4. 全部分片上传完 → POST `/upload/multipart/complete`：后端调 OSS `ListParts` 取**权威**分片大小校验（分片号必须恰好覆盖 `1..chunk_count`，非末块 `chunk_size+16`、末块剩余明文+16），以 OSS 的 etag 合并分片，再落地 `FileEntity` + `FileEncryption`（一个事务内）
+5. 失败/取消 → POST `/upload/multipart/abort` 清理 OSS 孤儿分片并置任务 FAILED
+
+下载：`GET /drive/file/download-url` 对加密文件额外返回 `encryption`（含解包后的 DEK）；前端按 Range 逐块拉取密文、解密后流式落盘（Chromium 走 File System Access API，其余回退为整份内存下载）。
+
+### 加密上传关键约定
+
+- **非零知识**：DEK 由服务端生成并用 `E2EE_MASTER_KEY` 包裹存储，后端可解密；TLS 终结层可见 DEK；有读权限（owner/editor/viewer）即等于有解密能力。`file_encryption.wrapping_scheme` / `key_version` 是升级到真正端到端加密的接缝
+- 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，由 `Config.encryption.dedup_enabled_for_encrypted` 开关控制；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
+- OSS 表单回调只对 PostObject 触发，**不适用于** `CompleteMultipartUpload`；加密任务由客户端凭 Bearer + 任务归属调 `/upload/multipart/complete` 落地，`handle_callback` 对带 `encryption` 上下文的任务直接返回
+- 只新增 `file_encryption` 一张表（`create_all` 可在已有库建缺失的新表，但不会 ALTER 旧表）；加密/分片参数全部塞进已有 `UploadTask.context` JSON 列，因此本次无需迁移
+- **OSS CORS 是硬前提**：bucket 必须允许 Web 源、方法 `PUT/GET/HEAD`（`PUT` 用于分片上传，`GET` + `Range` 用于下载解密）。分片 ETag 由服务端经 `ListParts` 获取，客户端不读取响应头，因此无需暴露 `ETag`

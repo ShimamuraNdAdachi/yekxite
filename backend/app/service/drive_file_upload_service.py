@@ -19,6 +19,7 @@ class DriveFileUploadService(SessionService):
             file_name: str,
             file_info: str | None,
             parent_folder_id: int | None,
+            encrypted: bool = False,
     ):
         return FileUploadService(self.session).register_upload_task(
             user_id=user_id,
@@ -28,6 +29,7 @@ class DriveFileUploadService(SessionService):
             file_info=file_info,
             scene=UploadScene.DRIVE_FILE,
             context={"parent_folder_id": parent_folder_id},
+            encrypted=encrypted,
         )
 
     def complete_instant_upload(
@@ -41,4 +43,23 @@ class DriveFileUploadService(SessionService):
             user_id=user_id,
             challenge_token=challenge_token,
             proof_hash=proof_hash,
+        )
+
+    def issue_part_urls(self, *, user_id: int, task_id: int, part_numbers: list[int]):
+        return FileUploadService(self.session).issue_part_urls(
+            user_id=user_id,
+            task_id=task_id,
+            part_numbers=part_numbers,
+        )
+
+    def complete_multipart_upload(self, *, user_id: int, task_id: int):
+        return FileUploadService(self.session).complete_multipart_upload(
+            user_id=user_id,
+            task_id=task_id,
+        )
+
+    def abort_multipart_upload(self, *, user_id: int, task_id: int):
+        return FileUploadService(self.session).abort_multipart_upload(
+            user_id=user_id,
+            task_id=task_id,
         )

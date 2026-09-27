@@ -2,6 +2,7 @@ from sqlmodel import Session, select
 from datetime import datetime
 
 from app.service.common_service import SoftDeleteService
+from app.service.file_encryption_service import FileEncryptionService
 from app.service.folder_service import FolderService
 from app.service.drive_file_share_service import DriveFileShareService
 from app.service.storage.storage_service import StorageService
@@ -124,7 +125,14 @@ class DriveFileService(SoftDeleteService[DriveFile]):
         file = self.session.exec(select(FileEntity).where(FileEntity.id == drive_file.file_id)).first()
         if file is None or file.uri is None or file.storage_type != StorageType.OSS:
             return None
-        return StorageService.get_download_url_for_uri(file.uri)
+
+        download_url = StorageService.get_download_url_for_uri(file.uri)
+        # 加密文件附带解密参数：有读权限（owner/editor/viewer）即可取得 DEK，
+        # 「可读 == 可解密」是服务端托管密钥模型的固有性质。
+        encryption = FileEncryptionService(self.session).get_by_file_id(file.id)
+        if encryption is not None:
+            download_url.encryption = FileEncryptionService.build_metadata(encryption)
+        return download_url
 
     def complete_upload(
             self,

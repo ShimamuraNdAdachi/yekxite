@@ -16,26 +16,30 @@ A full-stack file management system (drive + articles). Files are uploaded via O
 
 ```
 backend/app/
-  api/routes/drive/file/upload.py   # upload routes (config / task)
+  api/routes/drive/file/upload.py   # upload routes (config / task / proof / multipart/*)
   api/routes/drive/file/file.py     # file data / delete / download URL
   api/routes/drive/folder/folder.py # folder management
   api/routes/article.py             # article endpoints (list/create/show/public-show, etc.)
-  service/file_upload_service.py        # generic upload orchestration (register task → direct-upload signature → callback persistence)
+  service/file_upload_service.py        # generic upload orchestration (register task → signature → callback / encrypted multipart persistence)
   service/drive_file_upload_service.py  # drive upload facade (pins DRIVE_FILE scene, delegates to generic service)
+  service/file_encryption_service.py    # file encryption metadata (DEK wrap/unwrap, download decryption params)
   service/upload/                       # scene handlers (protocol + registry + drive scene)
   service/upload_callback_service.py    # OSS callback entry (routes to generic service, finalizes by task.scene)
-  service/upload_task_service.py        # upload session state machine
-  service/storage/                  # storage facade (OSS / database backend)
-  entity/persistent/upload_task.py  # upload session (persisted, records a 2-hour expiry; not enforced)
-  core/config.py                    # global config (50GB max file etc., reads config.yml/.env)
+  service/upload_task_service.py        # upload session state machine (incl. stale multipart task query)
+  service/storage/                  # storage facade (OSS / database backend, incl. OSS Multipart)
+  entity/persistent/upload_task.py  # upload session (persisted, records a 2-hour expiry)
+  entity/persistent/file_encryption.py  # file encryption metadata (standalone new table; a row means encrypted, no migration)
+  core/config.py                    # global config (50GB max file, encryption switch, etc.; reads config.yml/.env)
+  scheduled_task/tasks.py           # scheduled jobs (token cleanup / stale multipart cleanup)
 web/src/
   pages/DrivePage.tsx               # drive main page (composition and interaction only)
   hooks/useDirectory.ts             # directory loading (abortable, race-safe)
-  hooks/useFileUpload.ts            # upload flow (pre-check → MD5 → instant-upload proof / direct upload)
+  hooks/useFileUpload.ts            # upload flow (pre-check → MD5 → instant-upload proof / direct upload, or encrypted multipart)
   hooks/useCurrentUser.ts           # loads the current user at startup
   components/drive/                 # Breadcrumbs / FolderRow / FileRow / CreateFolderForm
-  api/file.ts                       # upload API wrapper
-  utils/file.ts                     # file utilities (MD5 calculation, OSS direct upload)
+  api/file.ts                       # upload API wrapper (incl. the four multipart endpoints)
+  utils/crypto.ts                   # client-side chunked AES-GCM (byte-for-byte layout shared with the backend)
+  utils/file.ts                     # file utilities (MD5, OSS direct upload, encrypted multipart upload, decrypt-on-download)
   utils/http.ts                     # error message extraction and 401 decision
   types/index.ts                    # global type definitions
 ```

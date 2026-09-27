@@ -4,6 +4,12 @@ GET_FILE_UPLOAD_CONFIG_MESSAGE: Final[str] = "file upload config"
 
 CREATE_UPLOAD_TASK_SUCCESS: Final[str] = "upload task created!"
 
+CREATE_MULTIPART_UPLOAD_TASK_SUCCESS: Final[str] = "encrypted upload task created!"
+
+MULTIPART_PART_URLS_ISSUED: Final[str] = "part upload urls issued!"
+
+MULTIPART_UPLOAD_ABORTED: Final[str] = "multipart upload aborted!"
+
 INSTANT_UPLOAD_CHALLENGE_ISSUED: Final[str] = "content already exists, prove possession to finish instantly"
 
 GET_FILE_UPLOAD_SESSION_ID_MESSAGE: Final[str] = "session created!"

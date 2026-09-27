@@ -1,7 +1,13 @@
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
 
-from app.utils.encryption import encrypt_text, decrypt_text, EncryptedText
+from app.utils.encryption import (
+    encrypt_text,
+    decrypt_text,
+    unwrap_data_key,
+    wrap_data_key,
+    EncryptedText,
+)
 
 
 class TestEncryptText:
@@ -35,6 +41,43 @@ class TestDecryptText:
         token = other.encrypt(b"data").decode("ascii")
         with pytest.raises(InvalidToken):
             decrypt_text(token)
+
+
+class TestWrapDataKey:
+    """E2EE 主密钥包裹/解包：加密文件 DEK 的存取基础。"""
+
+    def test_roundtrip_preserves_bytes(self):
+        raw_key = bytes(range(32))
+        assert unwrap_data_key(wrap_data_key(raw_key)) == raw_key
+
+    def test_roundtrip_arbitrary_length(self):
+        assert unwrap_data_key(wrap_data_key(b"a")) == b"a"
+        assert unwrap_data_key(wrap_data_key(bytes(64))) == bytes(64)
+
+    def test_wrapped_key_is_ascii_and_not_plaintext(self):
+        raw_key = b"\x01\x02" * 16
+        token = wrap_data_key(raw_key)
+        assert isinstance(token, str)
+        token.encode("ascii")  # 必须可存入 TEXT 列
+        assert token != raw_key.decode("latin-1")
+
+    def test_non_deterministic(self):
+        raw_key = bytes(range(32))
+        assert wrap_data_key(raw_key) != wrap_data_key(raw_key)
+
+    def test_article_key_cannot_unwrap_master_wrapped_key(self):
+        """文章密钥与 E2EE 主密钥必须隔离：不得互相解包。"""
+        from app.core.config import Config
+        from app.utils.encryption import _fernet_for
+
+        token = wrap_data_key(bytes(range(32)))
+        article_fernet = _fernet_for(Config.ARTICLE_ENCRYPTION_KEY)
+        with pytest.raises(InvalidToken):
+            article_fernet.decrypt(token.encode("ascii"))
+
+    def test_unwrap_invalid_token_raises(self):
+        with pytest.raises(InvalidToken):
+            unwrap_data_key("not-a-valid-token")
 
 
 class TestEncryptedTextTypeDecorator:

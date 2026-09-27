@@ -3,10 +3,11 @@ import {
   buildOssUploadFormData,
   computeFileMd5,
   formatSize,
+  uploadChunkedEncrypted,
   uploadToOss,
   validateUploadFile,
 } from './file'
-import type { UploadConfig, UploadSignature } from '../types'
+import type { MultipartUploadInfo, PartUrl, UploadConfig, UploadSignature } from '../types'
 
 const signature: UploadSignature = {
   upload_url: 'https://bucket.oss-cn-hangzhou.aliyuncs.com',
@@ -133,5 +134,174 @@ describe('uploadToOss', () => {
       status: 403,
       body: '<Error><Code>AccessDenied</Code></Error>',
     })
+  })
+})
+
+/**
+ * 加密分片上传：客户端加密是真实执行的（不 mock crypto），
+ * 只把网络请求（fetch）与后端接口（requestPartUrls/complete/abort）替换为桩，
+ * 这样才能验证"上传到 OSS 的字节确实是密文"。
+ */
+describe('uploadChunkedEncrypted', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  // 32 字节 DEK 的 base64（AES-GCM 要求 256 位）
+  const DEK_B64 = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i)))
+  const CHUNK_SIZE = 4
+
+  function partUrl(partNumber: number): PartUrl {
+    return {
+      part_number: partNumber,
+      url: `https://bucket.oss-cn-hangzhou.aliyuncs.com/obj?partNumber=${partNumber}`,
+      method: 'PUT',
+      headers: { 'x-oss-forbid-overwrite': 'true' },
+      expires_at: '2026-01-01T00:00:00Z',
+    }
+  }
+
+  function multipart(overrides: Partial<MultipartUploadInfo> = {}): MultipartUploadInfo {
+    const chunkCount = overrides.chunk_count ?? 3
+    const plaintextSize = overrides.plaintext_size ?? 10
+    return {
+      algorithm: 'AES-256-GCM-CHUNKED',
+      key: DEK_B64,
+      content_nonce: '0011223344556677',
+      chunk_size: CHUNK_SIZE,
+      chunk_count: chunkCount,
+      plaintext_size: plaintextSize,
+      ciphertext_size: plaintextSize + 16 * chunkCount,
+      part_url_batch_size: 2,
+      next_part_number: 3,
+      part_urls: [partUrl(1), partUrl(2)],
+      ...overrides,
+    }
+  }
+
+  function makeFile(size = 10): File {
+    return new File([new Uint8Array(size).fill(9)], 'secret.bin')
+  }
+
+  function deps(overrides: Partial<Parameters<typeof uploadChunkedEncrypted>[0]> = {}) {
+    return {
+      file: makeFile(),
+      uploadId: 7,
+      multipart: multipart(),
+      requestPartUrls: vi.fn().mockResolvedValue([partUrl(3)]),
+      complete: vi.fn().mockResolvedValue(undefined),
+      abort: vi.fn().mockResolvedValue(undefined),
+      ...overrides,
+    }
+  }
+
+  it('逐块加密 PUT 到预签名地址，完成后通知后端合并', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    // 2 块：首批 part_urls 已覆盖 1..2
+    const params = deps({
+      file: makeFile(8),
+      multipart: multipart({ chunk_count: 2, plaintext_size: 8 }),
+    })
+
+    await uploadChunkedEncrypted(params)
+
+    // 2 块 -> 2 次 PUT，全部走首批返回的地址（无需追加申请）
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(params.requestPartUrls).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([partUrl(1).url, partUrl(2).url])
+
+    // 每块请求体是密文：明文分块大小 + GCM tag
+    const bodies = fetchMock.mock.calls.map(([, init]) => (init as RequestInit).body as Uint8Array)
+    expect(bodies.map((body) => body.byteLength)).toEqual([CHUNK_SIZE + 16, CHUNK_SIZE + 16])
+    // 密文必须与明文不同
+    expect(bodies[0].slice(0, 4)).not.toEqual(new Uint8Array(4).fill(9))
+
+    const [, firstInit] = fetchMock.mock.calls[0]
+    expect((firstInit as RequestInit).method).toBe('PUT')
+    expect((firstInit as RequestInit).headers).toEqual({ 'x-oss-forbid-overwrite': 'true' })
+
+    expect(params.complete).toHaveBeenCalledWith(7)
+    expect(params.abort).not.toHaveBeenCalled()
+  })
+
+  it('末块不足 chunk_size 时按其明文长度加密', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    const params = deps({
+      file: makeFile(10),
+      multipart: multipart({ chunk_count: 3, plaintext_size: 10, next_part_number: 3 }),
+    })
+
+    await uploadChunkedEncrypted(params)
+
+    const bodies = fetchMock.mock.calls.map(([, init]) => (init as RequestInit).body as Uint8Array)
+    expect(bodies.map((body) => body.byteLength)).toEqual([CHUNK_SIZE + 16, CHUNK_SIZE + 16, 2 + 16])
+  })
+
+  it('首批地址不足时按批向后端申请', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    const requestPartUrls = vi
+      .fn()
+      .mockResolvedValueOnce([partUrl(3), partUrl(4)])
+      .mockResolvedValueOnce([partUrl(5)])
+    const params = deps({
+      file: makeFile(18),
+      multipart: multipart({ chunk_count: 5, plaintext_size: 18 }),
+      requestPartUrls,
+    })
+
+    await uploadChunkedEncrypted(params)
+
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(requestPartUrls).toHaveBeenNthCalledWith(1, [3, 4])
+    expect(requestPartUrls).toHaveBeenNthCalledWith(2, [5])
+    expect(params.complete).toHaveBeenCalledWith(7)
+  })
+
+  it('进度回调单调递增且最终为 100%', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    const ratios: number[] = []
+    const params = deps({ onProgress: (uploaded, total) => ratios.push(uploaded / total) })
+
+    await uploadChunkedEncrypted(params)
+
+    expect(ratios).toHaveLength(3)
+    expect(ratios).toEqual([...ratios].sort((a, b) => a - b))
+    expect(ratios[ratios.length - 1]).toBe(1)
+  })
+
+  it('任一分片失败即中止整次上传并抛出错误', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        text: vi.fn().mockResolvedValue('<Error><Code>AccessDenied</Code></Error>'),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    const params = deps()
+
+    await expect(uploadChunkedEncrypted(params)).rejects.toMatchObject({ status: 403 })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(params.abort).toHaveBeenCalledWith(7)
+    expect(params.complete).not.toHaveBeenCalled()
+  })
+
+  it('后端无法提供分片地址时报错并中止', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    const params = deps({ requestPartUrls: vi.fn().mockResolvedValue([]) })
+
+    await expect(uploadChunkedEncrypted(params)).rejects.toThrow('分片地址缺失')
+    expect(params.abort).toHaveBeenCalledWith(7)
+    expect(params.complete).not.toHaveBeenCalled()
+  })
+
+  it('complete 失败时不吞错（避免"转圈结束但文件没出现"）', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    const params = deps({ complete: vi.fn().mockRejectedValue(new Error('合并分片失败，请重新上传')) })
+
+    await expect(uploadChunkedEncrypted(params)).rejects.toThrow('合并分片失败')
   })
 })

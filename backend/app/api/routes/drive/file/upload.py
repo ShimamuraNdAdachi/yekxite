@@ -4,7 +4,10 @@ from app.api.deps import CurrentUser, SessionDep
 from app.constant.message.file import (
     GET_FILE_UPLOAD_CONFIG_MESSAGE,
     CREATE_UPLOAD_TASK_SUCCESS,
+    CREATE_MULTIPART_UPLOAD_TASK_SUCCESS,
     INSTANT_UPLOAD_CHALLENGE_ISSUED,
+    MULTIPART_PART_URLS_ISSUED,
+    MULTIPART_UPLOAD_ABORTED,
     UPLOAD_FILE_SUCCESS,
 )
 from app.constant.url import (
@@ -12,9 +15,17 @@ from app.constant.url import (
     FILE_UPLOAD_CONFIG_URL,
     FILE_UPLOAD_CREATE_UPLOAD_TASK_URL,
     FILE_UPLOAD_PROOF_URL,
+    FILE_UPLOAD_MULTIPART_URL,
+    FILE_UPLOAD_MULTIPART_TASK_URL,
+    FILE_UPLOAD_MULTIPART_PART_URLS_URL,
+    FILE_UPLOAD_MULTIPART_COMPLETE_URL,
+    FILE_UPLOAD_MULTIPART_ABORT_URL,
 )
 from app.core.config import Config
 from app.schema.request.drive_file_upload_request import DriveFileUploadRequest
+from app.schema.request.multipart_abort_request import MultipartAbortRequest
+from app.schema.request.multipart_complete_request import MultipartCompleteRequest
+from app.schema.request.multipart_part_urls_request import MultipartPartUrlsRequest
 from app.schema.request.possession_proof_request import PossessionProofRequest
 from app.schema.response.result_response import ResultResponse
 from app.service.drive_file_upload_service import DriveFileUploadService
@@ -36,7 +47,12 @@ def get_file_upload_config():
             "size_units": "B",
             "max_chunks": DEFAULT_MAX_CHUNKS,
             "allowed_types": ["video/mp4", "application/zip"],
-            "disallowed_types": []
+            "disallowed_types": [],
+            # 客户端加密上传能力（前端据此显示加密开关）
+            "encryption_enabled": Config.encryption.enabled,
+            "encryption_algorithm": Config.encryption.algorithm,
+            "min_part_size": Config.encryption.min_part_size,
+            "part_url_batch_size": Config.encryption.default_part_url_batch_size,
         }
     )
 
@@ -80,3 +96,78 @@ def create_upload_proof(
         proof_hash=request_data.proof_hash,
     )
     return ResultResponse.ok(message=UPLOAD_FILE_SUCCESS, data={"instant": True})
+
+
+@router.post(f"/{FILE_UPLOAD_MULTIPART_URL}/{FILE_UPLOAD_MULTIPART_TASK_URL}")
+def create_multipart_upload_task(
+        *,
+        session: SessionDep,
+        current_user: CurrentUser,
+        request_data: DriveFileUploadRequest,
+):
+    """创建加密分片上传任务，返回加密参数与首批分片上传地址。"""
+    task, signature, _ = DriveFileUploadService(session).register_upload_task(
+        user_id=current_user.id,
+        file_hash=request_data.file_hash,
+        file_size=request_data.file_size,
+        file_name=request_data.file_name,
+        file_info=request_data.file_info,
+        parent_folder_id=request_data.parent_folder_id,
+        encrypted=True,
+    )
+    return ResultResponse.ok(
+        message=CREATE_MULTIPART_UPLOAD_TASK_SUCCESS,
+        data={"upload_id": task.id, "signature": signature},
+    )
+
+
+@router.post(f"/{FILE_UPLOAD_MULTIPART_URL}/{FILE_UPLOAD_MULTIPART_PART_URLS_URL}")
+def issue_multipart_part_urls(
+        *,
+        session: SessionDep,
+        current_user: CurrentUser,
+        request_data: MultipartPartUrlsRequest,
+):
+    """按批签发分片上传地址（最多 Config.encryption.max_part_url_batch_size 个/次）。"""
+    part_urls = DriveFileUploadService(session).issue_part_urls(
+        user_id=current_user.id,
+        task_id=request_data.upload_id,
+        part_numbers=request_data.part_numbers,
+    )
+    return ResultResponse.ok(
+        message=MULTIPART_PART_URLS_ISSUED,
+        data={"parts": part_urls},
+    )
+
+
+@router.post(f"/{FILE_UPLOAD_MULTIPART_URL}/{FILE_UPLOAD_MULTIPART_COMPLETE_URL}")
+def complete_multipart_upload(
+        *,
+        session: SessionDep,
+        current_user: CurrentUser,
+        request_data: MultipartCompleteRequest,
+):
+    """校验并合并 OSS 分片，落地加密文件（幂等）。"""
+    file_entity = DriveFileUploadService(session).complete_multipart_upload(
+        user_id=current_user.id,
+        task_id=request_data.upload_id,
+    )
+    return ResultResponse.ok(
+        message=UPLOAD_FILE_SUCCESS,
+        data={"file_id": file_entity.id if file_entity else None, "instant": False},
+    )
+
+
+@router.post(f"/{FILE_UPLOAD_MULTIPART_URL}/{FILE_UPLOAD_MULTIPART_ABORT_URL}")
+def abort_multipart_upload(
+        *,
+        session: SessionDep,
+        current_user: CurrentUser,
+        request_data: MultipartAbortRequest,
+):
+    """中止分片上传并清理 OSS 孤儿分片（幂等）。"""
+    DriveFileUploadService(session).abort_multipart_upload(
+        user_id=current_user.id,
+        task_id=request_data.upload_id,
+    )
+    return ResultResponse.ok(message=MULTIPART_UPLOAD_ABORTED, data={"aborted": True})

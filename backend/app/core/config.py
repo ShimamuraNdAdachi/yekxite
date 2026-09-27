@@ -47,6 +47,21 @@ class LocalStorageConfig(BaseModel):
 
 class CleanupConfig(BaseModel):
     expired_tokens_clean_up_time: int
+    # 未完成分片上传的清理间隔（秒）：超过任务过期时间的分片会被 abort
+    stale_multipart_clean_up_time: int
+
+
+class EncryptionConfig(BaseModel):
+    enabled: bool
+    algorithm: str
+    # 当前主密钥版本；解包时按 file_encryption.key_version 分派，预留轮换能力
+    master_key_version: int
+    # OSS 非末块分片最小 100KiB
+    min_part_size: int
+    default_part_url_batch_size: int
+    max_part_url_batch_size: int
+    # 加密文件默认禁用秒传去重；此开关仅作为后续可选项，默认关闭
+    dedup_enabled_for_encrypted: bool = False
 
 
 class OssConfig(BaseModel):
@@ -113,6 +128,8 @@ class Configuration(BaseSettings):
     JWT_SECRET_KEY: str
     ID_SECRET_SALT: str
     ARTICLE_ENCRYPTION_KEY: str
+    # 云盘文件加密主密钥：用于包裹每个文件的 DEK（服务端托管密钥模型）
+    E2EE_MASTER_KEY: str
 
     OSS_ACCESS_KEY_ID: str
     OSS_ACCESS_KEY_SECRET: str
@@ -126,6 +143,7 @@ class Configuration(BaseSettings):
     local_storage: LocalStorageConfig
     cleanup: CleanupConfig
     oss: OssConfig
+    encryption: EncryptionConfig
 
     # 非敏感配置,读取自yml文件
     # DEFAULT_ACCESS_TOKEN_EXPIRY: int = 3600  # seconds

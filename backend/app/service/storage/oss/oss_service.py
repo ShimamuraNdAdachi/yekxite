@@ -12,6 +12,7 @@ from app.enum.storage_type import StorageType
 from app.utils.storage.oss.oss_sign import encode_oss_callback, hmacsha256
 from app.constant.value.oss import X_OSS_SIGNATURE_VERSION
 from app.constant.url import OSS_URL, CALLBACK_URL, API_URL, V1_URL, OSS_REQUEST_VERSION
+from app.schema.response.multipart_upload import PartUrl
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.base import DirectUploadBackend
 from app.service.storage.oss.oss_callback_verify import OssCallbackVerifier
@@ -158,6 +159,10 @@ class OssService(DirectUploadBackend):
     def build_uri(self, object_key: str) -> str:
         return f"{bucket}/{object_key}"
 
+    def build_host(self) -> str:
+        """对象存储访问域名（分片上传时作为对象的基地址返回）"""
+        return host
+
     async def verify_callback(self, request) -> None:
         await OssCallbackVerifier().verify(request)
 
@@ -214,3 +219,105 @@ class OssService(DirectUploadBackend):
             range_header=f"bytes={offset}-{offset + length - 1}",
         ))
         return result.body.read()
+
+    # ------------------------------------------------------------------
+    # 分片上传（加密上传用）
+    # ------------------------------------------------------------------
+
+    def initiate_multipart_upload(self, object_key: str) -> str:
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        result = client.initiate_multipart_upload(oss.InitiateMultipartUploadRequest(
+            bucket=bucket,
+            key=object_key,
+        ))
+        app_logger.info(f"initiated OSS multipart upload: key={object_key}, upload_id={result.upload_id}")
+        return result.upload_id
+
+    def presign_upload_part(
+            self,
+            object_key: str,
+            upload_id: str,
+            part_numbers: list[int],
+    ) -> list[PartUrl]:
+        """为指定分片号批量签发 PUT 预签名地址（客户端凭地址直传，无需在浏览器签名）。"""
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        part_urls: list[PartUrl] = []
+        for part_number in part_numbers:
+            presign_result = client.presign(oss.UploadPartRequest(
+                bucket=bucket,
+                key=object_key,
+                upload_id=upload_id,
+                part_number=part_number,
+            ))
+            part_urls.append(PartUrl(
+                part_number=part_number,
+                url=presign_result.url,
+                method="PUT",
+                headers=dict(presign_result.signed_headers or {}),
+                expires_at=presign_result.expiration,
+            ))
+        return part_urls
+
+    def list_parts(
+            self,
+            object_key: str,
+            upload_id: str,
+    ) -> list[tuple[int, str, int]]:
+        """分页拉取已上传分片，返回服务端权威的 (part_number, etag, size)。"""
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        parts: list[tuple[int, str, int]] = []
+        marker: int | None = None
+        while True:
+            result = client.list_parts(oss.ListPartsRequest(
+                bucket=bucket,
+                key=object_key,
+                upload_id=upload_id,
+                max_parts=1000,
+                part_number_marker=marker,
+            ))
+            for part in result.parts or []:
+                parts.append((part.part_number, part.etag, part.size))
+            if not result.is_truncated:
+                break
+            marker = result.next_part_number_marker
+
+        return parts
+
+    def complete_multipart_upload(
+            self,
+            object_key: str,
+            upload_id: str,
+            parts: list[tuple[int, str]],
+    ) -> None:
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        client.complete_multipart_upload(oss.CompleteMultipartUploadRequest(
+            bucket=bucket,
+            key=object_key,
+            upload_id=upload_id,
+            complete_multipart_upload=oss.CompleteMultipartUpload(
+                parts=[
+                    oss.UploadPart(part_number=part_number, etag=etag)
+                    for part_number, etag in parts
+                ]
+            ),
+        ))
+        app_logger.info(f"completed OSS multipart upload: key={object_key}, upload_id={upload_id}")
+
+    def abort_multipart_upload(self, object_key: str, upload_id: str) -> None:
+        token_data = self._sdk_get_sts_credentials()
+        client = self.get_oss_client_by_sts_credentials(token_data)
+
+        client.abort_multipart_upload(oss.AbortMultipartUploadRequest(
+            bucket=bucket,
+            key=object_key,
+            upload_id=upload_id,
+        ))
+        app_logger.info(f"aborted OSS multipart upload: key={object_key}, upload_id={upload_id}")

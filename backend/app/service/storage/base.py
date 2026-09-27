@@ -5,6 +5,7 @@ from sqlmodel import Session
 
 from app.enum.storage_type import StorageType
 from app.schema.response.download_url import DownloadURL
+from app.schema.response.multipart_upload import PartUrl
 from app.schema.response.upload_signature import UploadSignature
 
 if TYPE_CHECKING:
@@ -41,6 +42,10 @@ class DirectUploadBackend(StorageBackend):
         """由 object_key 构造存储 uri"""
         ...
 
+    def build_host(self) -> str:
+        """对象存储访问域名（分片上传返回对象基地址用）"""
+        raise NotImplementedError("build_host not supported by this backend")
+
     @abstractmethod
     async def verify_callback(self, request: "Request") -> None:
         """校验对象存储的回调请求合法性"""
@@ -68,3 +73,35 @@ class DirectUploadBackend(StorageBackend):
     ) -> bytes:
         """读取对象指定字节区间（秒传持有证明抽样校验用）"""
         ...
+
+    # 分片上传（加密上传用）：默认不支持，由具体后端覆盖。
+    # 不用 @abstractmethod，避免影响不提供分片能力的后端。
+    def initiate_multipart_upload(self, object_key: str) -> str:
+        raise NotImplementedError("multipart upload not supported by this backend")
+
+    def presign_upload_part(
+            self,
+            object_key: str,
+            upload_id: str,
+            part_numbers: list[int],
+    ) -> list[PartUrl]:
+        raise NotImplementedError("multipart upload not supported by this backend")
+
+    def list_parts(
+            self,
+            object_key: str,
+            upload_id: str,
+    ) -> list[tuple[int, str, int]]:
+        """返回已上传分片的 (part_number, etag, size)，size 为服务端权威值。"""
+        raise NotImplementedError("multipart upload not supported by this backend")
+
+    def complete_multipart_upload(
+            self,
+            object_key: str,
+            upload_id: str,
+            parts: list[tuple[int, str]],
+    ) -> None:
+        raise NotImplementedError("multipart upload not supported by this backend")
+
+    def abort_multipart_upload(self, object_key: str, upload_id: str) -> None:
+        raise NotImplementedError("multipart upload not supported by this backend")

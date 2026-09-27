@@ -17,13 +17,14 @@
  * 内层内容组件按目录 key 重建，避免旧目录的交互状态残留（F2）。
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { folderApi } from '../api/folder'
-import { fileApi } from '../api/file'
+import { fileApi, loadUploadConfig } from '../api/file'
 import { useAuthStore } from '../store/authStore'
 import { useDirectory } from '../hooks/useDirectory'
 import { useFileUpload } from '../hooks/useFileUpload'
+import { downloadAndDecrypt } from '../utils/file'
 import { getErrorMessage } from '../utils/http'
 import Breadcrumbs from '../components/drive/Breadcrumbs'
 import CreateFolderForm from '../components/drive/CreateFolderForm'
@@ -65,8 +66,23 @@ function DriveDirectory({ folderId }: { folderId?: string }) {
 
   // 交互类操作的错误（新建/删除/下载），与目录加载错误分开
   const [actionError, setActionError] = useState('')
-  const { uploading, phase, error: uploadError, upload, clearError: clearUploadError } =
-    useFileUpload({ parentFolderId: folderId, onUploaded: reload })
+
+  // 客户端加密上传：是否可用由服务端配置决定
+  const [encryptionEnabled, setEncryptionEnabled] = useState(false)
+  const [encryptFiles, setEncryptFiles] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void loadUploadConfig().then((config) => {
+      if (active) setEncryptionEnabled(Boolean(config?.encryption_enabled))
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const { uploading, phase, progress, error: uploadError, upload, clearError: clearUploadError } =
+    useFileUpload({ parentFolderId: folderId, encrypted: encryptFiles, onUploaded: reload })
 
   // 新建文件夹
   const [showCreateFolder, setShowCreateFolder] = useState(false)
@@ -104,15 +120,31 @@ function DriveDirectory({ folderId }: { folderId?: string }) {
     setActionError('')
     try {
       const res = await fileApi.getDownloadUrl(file.id)
-      if (res.success && res.data?.url) {
-        window.open(res.data.url, '_blank', 'noopener,noreferrer')
-      } else {
+      if (!res.success || !res.data?.url) {
         setActionError(res.message || '下载失败')
+        return
       }
+      // 加密文件不能直接打开预签名链接（拿到的是密文），需拉取后逐块解密再落盘
+      if (res.data.encryption) {
+        await downloadAndDecrypt(res.data.encryption, res.data.url, file.file_name)
+        return
+      }
+      window.open(res.data.url, '_blank', 'noopener,noreferrer')
     } catch (err: unknown) {
       setActionError(getErrorMessage(err, '下载失败'))
     }
   }
+
+  /** 上传按钮文案：加密阶段与进度百分比 */
+  const uploadLabel = (() => {
+    if (!uploading) return '上传文件'
+    if (phase === 'hashing') return '计算校验中...'
+    if (phase === 'encrypting') return '加密中...'
+    if (progress && progress.totalBytes > 0) {
+      return `上传中... ${Math.floor((progress.uploadedBytes / progress.totalBytes) * 100)}%`
+    }
+    return '上传中...'
+  })()
 
   /** 文件与文件夹删除流程一致，只有调用接口与文案不同（frontend-issues.md F6） */
   const handleDelete = useCallback(
@@ -166,7 +198,7 @@ function DriveDirectory({ folderId }: { folderId?: string }) {
         </button>
         {/* 使用 label 包裹隐藏的 file input 实现自定义上传按钮 */}
         <label className="bg-purple-600 hover:bg-purple-700 text-white font-medium px-4 py-2 rounded-lg transition-colors text-sm cursor-pointer">
-          {uploading ? (phase === 'hashing' ? '计算校验中...' : '上传中...') : '上传文件'}
+          {uploadLabel}
           <input
             type="file"
             onChange={handleUpload}
@@ -175,6 +207,18 @@ function DriveDirectory({ folderId }: { folderId?: string }) {
             aria-label="上传文件"
           />
         </label>
+        {encryptionEnabled && (
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={encryptFiles}
+              onChange={(e) => setEncryptFiles(e.target.checked)}
+              disabled={uploading}
+              aria-label="加密上传"
+            />
+            加密上传
+          </label>
+        )}
       </div>
 
       <ErrorAlert

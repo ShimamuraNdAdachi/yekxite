@@ -267,7 +267,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `GET /api/v1/drive/file/upload/config`
 - **Description**: Get file upload configuration
 - **Response**:
-  - Success: `200 OK` - returns chunk size, max file size, allowed file types, etc.
+  - Success: `200 OK` - returns chunk size, max file size, allowed file types, etc., plus encrypted-upload capabilities (`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`)
 
 ### 2. Create Upload Task
 
@@ -307,8 +307,53 @@ This is a FastAPI-based web application that provides user authentication, artic
   - Success: `200 OK` - `data` is `{ "instant": true }`
   - Failure: `403 Forbidden` - possession proof verification failed
 
-> Uploading is these three steps only: the client uses the returned `signature` to POST the **whole file**
+### 4. Create Encrypted Multipart Upload Task
+
+- **Endpoint**: `POST /api/v1/drive/file/upload/multipart/task`
+- **Description**: Create a client-side-encrypted (chunked AES-GCM + OSS Multipart) upload task; returns the DEK / nonce / chunk params and the **first batch** of presigned part URLs
+- **Auth**: Requires Bearer Token
+- **Request Body**: same as "Create Upload Task" (`file_hash` is audit-only for encrypted content and never used for dedup)
+- **Response**:
+  - Success: `200 OK` - `data` is `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
+  - Failure: `400 Bad Request` - invalid file name / invalid size / encrypted upload disabled server-side (`Config.encryption.enabled=false`)
+  - Failure: `403 Forbidden` - `parent_folder_id` does not belong to the current user
+
+### 5. Issue Part Upload URLs
+
+- **Endpoint**: `POST /api/v1/drive/file/upload/multipart/part-urls`
+- **Description**: Request more presigned part URLs in batches after the first batch is exhausted
+- **Auth**: Requires Bearer Token (task ownership and expiry are checked)
+- **Request Body**: `{ "upload_id": integer, "part_numbers": [integer] }` (at least 1, hard cap 1000)
+- **Response**:
+  - Success: `200 OK` - `data` is `{ "parts": [ { "part_number", "url", "method": "PUT", "headers", "expires_at" } ] }`
+  - Failure: `400 Bad Request` - batch exceeds `Config.encryption.max_part_url_batch_size`, or a `part_number` is out of range
+  - Failure: `403 Forbidden` - task does not belong to the current user / has expired
+
+### 6. Complete Encrypted Multipart Upload
+
+- **Endpoint**: `POST /api/v1/drive/file/upload/multipart/complete`
+- **Description**: The backend validates completeness against the **authoritative** part sizes from OSS `ListParts`, then completes the multipart upload and persists (idempotent; client-reported part info never drives the decision)
+- **Auth**: Requires Bearer Token
+- **Request Body**: `{ "upload_id": integer }`
+- **Response**:
+  - Success: `200 OK` - `data` is `{ "file_id": integer|null, "instant": false }` (repeat calls return `file_id: null`)
+  - Failure: `400 Bad Request` - missing parts or a length that does not match the encryption layout
+  - Failure: `403 Forbidden` - task does not belong to the current user / has expired / is not a multipart task
+
+### 7. Abort Encrypted Multipart Upload
+
+- **Endpoint**: `POST /api/v1/drive/file/upload/multipart/abort`
+- **Description**: Abort the task and clean up already-uploaded OSS parts (idempotent; completed tasks are left alone)
+- **Auth**: Requires Bearer Token
+- **Request Body**: `{ "upload_id": integer }`
+- **Response**:
+  - Success: `200 OK` - `data` is `{ "aborted": true }`
+  - Failure: `403 Forbidden` - task does not belong to the current user / is not a multipart task
+
+> Plaintext uploading is the first three steps only: the client uses the returned `signature` to POST the **whole file**
 > directly to object storage; file bytes never pass through the backend. OSS then calls back to persist metadata.
+> Encrypted uploading uses steps 4–7: the client encrypts per chunk and `PUT`s to part URLs, then finalizes via
+> `/multipart/complete` (the OSS form callback only fires for PostObject and does not apply to `CompleteMultipartUpload`).
 > Earlier versions exposed chunked-upload endpoints (`upload/chunk`, `upload/single`, `upload/complete`);
 > they have been removed and now return `404`.
 
@@ -431,7 +476,8 @@ Authorization: Bearer {access_token}
 
 ## File Upload Limits
 
-- The client POSTs the **whole file** to object storage via the OSS PostObject form — there is no chunked upload
+- For plaintext uploads the client POSTs the **whole file** to object storage via the OSS PostObject form — no chunking
+- For encrypted uploads (steps 4–7) the client encrypts per chunk (AES-GCM) and PUTs each ciphertext part via OSS Multipart Upload; chunk size is `Config.local_storage.chunk.default_chunk_size` (5 MiB)
 - Allowed file types: `video/mp4`, `application/zip` (advisory only; not enforced by the backend)
 - Max file size (50GB) and chunk size come from the config endpoint (`max_chunks` is a legacy field with no effect)
 - Instant upload (dedup): the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused

@@ -246,7 +246,7 @@
 - **接口**: `GET /api/v1/drive/file/upload/config`
 - **描述**: 获取文件上传配置信息（`allowed_types` / `disallowed_types` 目前为占位值，后端未强制校验）
 - **响应**:
-  - 成功: `200 OK` - 返回最大文件大小、分片大小、允许的文件类型等配置
+  - 成功: `200 OK` - 返回最大文件大小、分片大小、允许的文件类型等配置，以及加密上传能力（`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`）
 
 ### 2. 创建上传任务
 - **接口**: `POST /api/v1/drive/file/upload/task`
@@ -284,8 +284,49 @@
   - 成功: `200 OK` - `data` 为 `{ "instant": true }`
   - 失败: `403 Forbidden` - 持有证明校验失败
 
-> 上传只有以上三步：客户端拿到 `signature` 后用 OSS PostObject 表单**整体直传**对象存储，
+### 4. 创建加密分片上传任务
+- **接口**: `POST /api/v1/drive/file/upload/multipart/task`
+- **描述**: 创建客户端加密（分块 AES-GCM + OSS Multipart）上传任务，返回 DEK / nonce / 分块参数与**首批**分片预签名地址
+- **认证**: 需要 Bearer Token
+- **请求参数**: 同「创建上传任务」（`file_hash` 对加密内容仅作审计，不参与去重）
+- **响应**:
+  - 成功: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
+  - 失败: `400 Bad Request` - 文件名非法 / 大小非法 / 服务端未开启加密上传（`Config.encryption.enabled=false`）
+  - 失败: `403 Forbidden` - `parent_folder_id` 不属于当前用户
+
+### 5. 按批申请分片上传地址
+- **接口**: `POST /api/v1/drive/file/upload/multipart/part-urls`
+- **描述**: 首批地址用尽后按批申请分片预签名 URL
+- **认证**: 需要 Bearer Token（同时校验任务归属与未过期）
+- **请求参数**: `{ "upload_id": integer, "part_numbers": [integer] }`（1 个起，硬上限 1000）
+- **响应**:
+  - 成功: `200 OK` - `data` 为 `{ "parts": [ { "part_number", "url", "method": "PUT", "headers", "expires_at" } ] }`
+  - 失败: `400 Bad Request` - 批次超过 `Config.encryption.max_part_url_batch_size` 或 `part_number` 越界
+  - 失败: `403 Forbidden` - 任务不属于当前用户 / 已过期
+
+### 6. 完成加密分片上传
+- **接口**: `POST /api/v1/drive/file/upload/multipart/complete`
+- **描述**: 后端以 OSS `ListParts` 的**权威**分片大小为准确认完整性后合并分片并落地（幂等；客户端上报的分片信息不参与决策）
+- **认证**: 需要 Bearer Token
+- **请求参数**: `{ "upload_id": integer }`
+- **响应**:
+  - 成功: `200 OK` - `data` 为 `{ "file_id": integer|null, "instant": false }`（重复调用返回 `file_id: null`）
+  - 失败: `400 Bad Request` - 分片缺失或长度不符合加密布局
+  - 失败: `403 Forbidden` - 任务不属于当前用户 / 已过期 / 非分片任务
+
+### 7. 中止加密分片上传
+- **接口**: `POST /api/v1/drive/file/upload/multipart/abort`
+- **描述**: 中止任务并清理 OSS 已上传分片（幂等；已完成的任务不做处理）
+- **认证**: 需要 Bearer Token
+- **请求参数**: `{ "upload_id": integer }`
+- **响应**:
+  - 成功: `200 OK` - `data` 为 `{ "aborted": true }`
+  - 失败: `403 Forbidden` - 任务不属于当前用户 / 非分片任务
+
+> 明文上传只有前三步：客户端拿到 `signature` 后用 OSS PostObject 表单**整体直传**对象存储，
 > 文件字节不经过后端；上传完成后由 OSS 回调后端落地元数据。
+> 加密上传走第 4–7 步：客户端分块加密后 `PUT` 分片地址，再由 `/multipart/complete` 落地
+> （OSS 表单回调只对 PostObject 触发，不适用于 `CompleteMultipartUpload`）。
 > 历史版本存在过分片上传接口（`upload/chunk`、`upload/single`、`upload/complete`），现已移除，
 > 请求这些路径会返回 `404`。
 
@@ -401,7 +442,8 @@ Authorization: Bearer {access_token}
 
 ## 文件上传限制
 
-- 客户端将整个文件通过 OSS PostObject 表单直传到对象存储，**不做分片上传**
+- 明文上传将整个文件通过 OSS PostObject 表单直传到对象存储，**不做分片上传**
+- 加密上传（第 4–7 步）按分块 AES-GCM 加密后 `PUT` 密文分片（OSS Multipart Upload），分块大小为 `Config.local_storage.chunk.default_chunk_size`（5 MiB）
 - 允许的文件类型：video/mp4, application/zip（该列表目前仅为约定值，后端未强制校验）
 - 单文件最大 50GB、分片大小等参数通过上传配置接口获取（`max_chunks` 为历史遗留字段，当前无实际作用）
 - 秒传去重：上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象

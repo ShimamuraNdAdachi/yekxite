@@ -5,7 +5,22 @@
  */
 
 import SparkMD5 from 'spark-md5'
-import type { UploadConfig, UploadSignature } from '../types'
+import {
+  GCM_TAG_BYTES,
+  ciphertextLength,
+  decryptChunk,
+  encryptChunk,
+  hexToBytes,
+  importDataKey,
+  plaintextLengthOfChunk,
+} from './crypto'
+import type {
+  EncryptionMetadata,
+  MultipartUploadInfo,
+  PartUrl,
+  UploadConfig,
+  UploadSignature,
+} from '../types'
 
 /** 分块读取文件时的单块大小（5MB），避免大文件一次性载入内存 */
 const MD5_CHUNK_SIZE = 5 * 1024 * 1024
@@ -103,10 +118,12 @@ export function validateUploadFile(
 }
 
 /**
- * 凭后端签发的 OSS 直传签名，将文件直接上传到 OSS。
+ * 凭后端签发的 OSS 直传签名，将文件直接上传到 OSS（明文路径）。
  *
  * - strategy='put'：以原始字节 PUT，请求头由后端签发的 headers 提供
- * - strategy='form' / 'multipart'：走 PostObject 表单，Content-Type 由浏览器按 boundary 生成
+ * - strategy='form'：走 PostObject 表单，Content-Type 由浏览器按 boundary 生成
+ *
+ * strategy='multipart'（客户端加密分片上传）不经过本函数，见 uploadChunkedEncrypted。
  */
 export async function uploadToOss(signature: UploadSignature, file: Blob): Promise<void> {
   const body = signature.strategy === 'put' ? file : buildOssUploadFormData(signature, file)
@@ -120,4 +137,182 @@ export async function uploadToOss(signature: UploadSignature, file: Blob): Promi
     const responseBody = await res.text().catch(() => '')
     throw new OssUploadError(res.status, responseBody)
   }
+}
+
+/** 加密分片上传所需的外部依赖（由调用方接上 API 层，便于测试注入） */
+export interface ChunkedEncryptUploadParams {
+  file: File
+  /** 上传任务 id（后端 UploadTask.id） */
+  uploadId: number
+  multipart: MultipartUploadInfo
+  /** 申请一批分片上传地址（超出首批时调用） */
+  requestPartUrls: (partNumbers: number[]) => Promise<PartUrl[]>
+  /** 全部分片上传完成后通知后端校验并落地 */
+  complete: (uploadId: number) => Promise<void>
+  /** 失败时中止上传并清理 OSS 已上传分片（best-effort） */
+  abort: (uploadId: number) => Promise<void>
+  onProgress?: (uploadedBytes: number, totalBytes: number) => void
+}
+
+/**
+ * 分块加密并直传 OSS（strategy='multipart'）。
+ *
+ * 每块：切片 → AES-GCM 加密 → PUT 到后端签发的分片地址；同时只持有一个密文分块，
+ * 内存占用与分块大小同阶。任一块失败即中止整次上传并清理 OSS 分片。
+ */
+export async function uploadChunkedEncrypted(params: ChunkedEncryptUploadParams): Promise<void> {
+  const { file, uploadId, multipart, requestPartUrls, complete, abort, onProgress } = params
+  const key = await importDataKey(multipart.key)
+  const contentNonce = hexToBytes(multipart.content_nonce)
+  const { chunk_size: chunkSize, chunk_count: chunkCount, ciphertext_size: totalBytes } = multipart
+  const batchSize = Math.max(1, multipart.part_url_batch_size)
+
+  // 首批地址已随建任务返回；不足时按批向后端申请
+  let buffered: PartUrl[] = [...multipart.part_urls]
+  let nextPartNumber = multipart.next_part_number
+
+  const takePartUrl = async (partNumber: number): Promise<PartUrl> => {
+    for (;;) {
+      const found = buffered.find((part) => part.part_number === partNumber)
+      if (found) return found
+
+      const numbers: number[] = []
+      for (let n = nextPartNumber; n <= chunkCount && numbers.length < batchSize; n += 1) {
+        numbers.push(n)
+      }
+      if (numbers.length === 0) {
+        throw new Error(`分片地址缺失：part ${partNumber}`)
+      }
+      const fetched = await requestPartUrls(numbers)
+      nextPartNumber += numbers.length
+      buffered = buffered.concat(fetched)
+      if (fetched.length === 0) {
+        throw new Error(`分片地址缺失：part ${partNumber}`)
+      }
+    }
+  }
+
+  let uploadedBytes = 0
+  try {
+    for (let index = 0; index < chunkCount; index += 1) {
+      const partNumber = index + 1
+      const start = index * chunkSize
+      const plaintext = new Uint8Array(
+        await file.slice(start, Math.min(start + chunkSize, file.size)).arrayBuffer(),
+      )
+      const ciphertext = await encryptChunk(key, contentNonce, index, plaintext)
+      const partUrl = await takePartUrl(partNumber)
+
+      const res = await fetch(partUrl.url, {
+        method: partUrl.method,
+        headers: partUrl.headers,
+        body: ciphertext,
+      })
+      if (!res.ok) {
+        const responseBody = await res.text().catch(() => '')
+        throw new OssUploadError(res.status, responseBody)
+      }
+
+      uploadedBytes += ciphertext.byteLength
+      onProgress?.(uploadedBytes, totalBytes)
+    }
+  } catch (err) {
+    await abort(uploadId).catch(() => undefined)
+    throw err
+  }
+
+  await complete(uploadId)
+}
+
+/** File System Access API 的最小类型（DOM lib 未收录） */
+interface WritableFileStreamLike {
+  write(data: Uint8Array): Promise<void>
+  close(): Promise<void>
+}
+
+interface SaveFileHandleLike {
+  createWritable(): Promise<WritableFileStreamLike>
+}
+
+type ShowSaveFilePicker = (options?: { suggestedName?: string }) => Promise<SaveFileHandleLike>
+
+/** 是否支持流式落盘（Chromium 系的 File System Access API） */
+function getSaveFilePicker(): ShowSaveFilePicker | undefined {
+  return (window as unknown as { showSaveFilePicker?: ShowSaveFilePicker }).showSaveFilePicker
+}
+
+/** 触发浏览器下载（回退路径：需要把整个明文载入内存） */
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(objectUrl)
+}
+
+/**
+ * 下载并就地解密加密文件。
+ *
+ * 优先用 File System Access API 分块流式落盘（内存有界）；不支持时回退为
+ * 累积全部明文后触发下载（内存占用等于文件大小）。
+ */
+export async function downloadAndDecrypt(
+  meta: EncryptionMetadata,
+  url: string,
+  fileName: string,
+): Promise<void> {
+  const key = await importDataKey(meta.key)
+  const contentNonce = hexToBytes(meta.content_nonce)
+  const { chunk_size: chunkSize, chunk_count: chunkCount, plaintext_size: plaintextSize } = meta
+  const ciphertextChunkSize = chunkSize + GCM_TAG_BYTES
+
+  const fetchChunk = async (index: number): Promise<Uint8Array<ArrayBuffer>> => {
+    const plaintextLength = plaintextLengthOfChunk(index, chunkCount, chunkSize, plaintextSize)
+    const length = ciphertextLength(plaintextLength)
+    const start = index * ciphertextChunkSize
+    const res = await fetch(url, {
+      headers: { Range: `bytes=${start}-${start + length - 1}` },
+    })
+    if (!res.ok) {
+      const responseBody = await res.text().catch(() => '')
+      throw new OssUploadError(res.status, responseBody)
+    }
+    const buffer = await res.arrayBuffer()
+    if (buffer.byteLength !== length) {
+      throw new Error(`密文分块长度异常：期望 ${length}，实际 ${buffer.byteLength}`)
+    }
+    return new Uint8Array(buffer)
+  }
+
+  const picker = getSaveFilePicker()
+  if (picker) {
+    let handle: SaveFileHandleLike
+    try {
+      handle = await picker({ suggestedName: fileName })
+    } catch (err) {
+      // 用户主动取消保存：正常结束，不回退到内存下载路径
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      throw err
+    }
+
+    const writable = await handle.createWritable()
+    try {
+      for (let index = 0; index < chunkCount; index += 1) {
+        const plaintext = await decryptChunk(key, contentNonce, index, await fetchChunk(index))
+        await writable.write(plaintext)
+      }
+    } finally {
+      await writable.close()
+    }
+    return
+  }
+
+  const parts: Uint8Array<ArrayBuffer>[] = []
+  for (let index = 0; index < chunkCount; index += 1) {
+    parts.push(await decryptChunk(key, contentNonce, index, await fetchChunk(index)))
+  }
+  triggerBlobDownload(new Blob(parts, { type: 'application/octet-stream' }), fileName)
 }

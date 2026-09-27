@@ -13,6 +13,7 @@ import type {
   ApiResponse,
   DownloadURL,
   FileUploadBasicData,
+  PartUrl,
   UploadConfig,
   UploadTaskResult,
 } from '../types'
@@ -47,6 +48,33 @@ export const fileApi = {
   createUploadProof: (data: { challenge_token: string; proof_hash: string }) =>
     client
       .post<ApiResponse<{ instant: boolean }>>('/drive/file/upload/proof', data)
+      .then((r) => r.data),
+
+  /** 创建加密分片上传任务，返回加密参数与首批分片上传地址 */
+  createEncryptedUploadTask: (data: FileUploadBasicData) =>
+    client
+      .post<ApiResponse<UploadTaskResult>>('/drive/file/upload/multipart/task', data)
+      .then((r) => r.data),
+
+  /** 按批申请分片上传地址 */
+  getPartUrls: (data: { upload_id: number; part_numbers: number[] }) =>
+    client
+      .post<ApiResponse<{ parts: PartUrl[] }>>('/drive/file/upload/multipart/part-urls', data)
+      .then((r) => r.data),
+
+  /** 通知后端校验并合并分片（幂等） */
+  completeMultipartUpload: (data: { upload_id: number }) =>
+    client
+      .post<ApiResponse<{ file_id?: number | null; instant: boolean }>>(
+        '/drive/file/upload/multipart/complete',
+        data,
+      )
+      .then((r) => r.data),
+
+  /** 中止分片上传并清理 OSS 已上传分片（幂等） */
+  abortMultipartUpload: (data: { upload_id: number }) =>
+    client
+      .post<ApiResponse<{ aborted: boolean }>>('/drive/file/upload/multipart/abort', data)
       .then((r) => r.data),
 
   /** 获取文件的预签名下载链接（OSS） */

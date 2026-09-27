@@ -14,6 +14,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
 # Configuration(BaseSettings) 缺少任意一项都会在导入期直接报错。
 _TEST_ENV = {
     "ARTICLE_ENCRYPTION_KEY": "test-only-article-encryption-key",
+    "E2EE_MASTER_KEY": "test-only-e2ee-master-key",
     # 长度 >= 32 字节：PyJWT 对 HS256 会警告短密钥（InsecureKeyLengthWarning）
     "JWT_SECRET_KEY": "test-only-jwt-secret-key-at-least-32-bytes-long",
     "ID_SECRET_SALT": "test-only-id-salt",

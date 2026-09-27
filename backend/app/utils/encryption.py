@@ -8,12 +8,19 @@ from app.core.config import Config
 
 
 def _derive_key(secret: str) -> bytes:
-    """由 .env 中的 ARTICLE_ENCRYPTION_KEY 派生 Fernet 密钥（32 字节 urlsafe base64）。"""
+    """由 .env 中的密钥派生 Fernet 密钥（32 字节 urlsafe base64）。"""
     digest = hashlib.sha256(secret.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest)
 
 
-_fernet = Fernet(_derive_key(Config.ARTICLE_ENCRYPTION_KEY))
+def _fernet_for(secret: str) -> Fernet:
+    """为指定密钥构造 Fernet 实例。"""
+    return Fernet(_derive_key(secret))
+
+
+_fernet = _fernet_for(Config.ARTICLE_ENCRYPTION_KEY)
+# 云盘文件加密主密钥：用于包裹每个文件的数据密钥（DEK）
+_master_fernet = _fernet_for(Config.E2EE_MASTER_KEY)
 
 
 def encrypt_text(value: str) -> str:
@@ -41,3 +48,13 @@ class EncryptedText(TypeDecorator):
         if value is None:
             return None
         return decrypt_text(value)
+
+
+def wrap_data_key(raw_key: bytes) -> str:
+    """用主密钥包裹文件数据密钥，产出可存 TEXT 列的 ASCII 字符串。"""
+    return _master_fernet.encrypt(raw_key).decode("ascii")
+
+
+def unwrap_data_key(token: str) -> bytes:
+    """用主密钥解包文件数据密钥。"""
+    return _master_fernet.decrypt(token.encode("ascii"))

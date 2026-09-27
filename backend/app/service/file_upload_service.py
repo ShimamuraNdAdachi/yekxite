@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -19,20 +20,26 @@ from app.exception.errors import (
     BusinessException,
     FileNameInvalidException,
     FileSizeInvalidException,
+    FileUploadException,
+    FileUploadNotCompleteException,
     FileUploadProofFailedException,
     FileUploadRateLimitException,
     FileUploadSessionExpiredException,
+    FileUploadSessionNotBelongsToUserException,
 )
 from app.repository.possession_proof_store import possession_proof_repository
 from app.repository.rate_limiter import instant_upload_hash_limiter, instant_upload_user_limiter
+from app.schema.response.multipart_upload import MultipartUploadInfo, PartUrl
 from app.schema.response.possession_challenge import PossessionChallenge
 from app.schema.response.upload_signature import UploadSignature
 from app.service.common_service import GenericService
+from app.service.file_encryption_service import FileEncryptionService
 from app.service.file_service import FileService
 from app.service.storage.storage_service import StorageService
 from app.service.upload.scene_handler import get_scene_handler
 from app.service.upload_task_service import UploadTaskService
 from app.utils.callback import parse_callback_form
+from app.utils.encryption import unwrap_data_key, wrap_data_key
 from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
 from app.utils.storage.object_key import ObjectKeyBuilder
@@ -42,12 +49,27 @@ DEFAULT_FILE_UPLOAD_SESSION_EXPIRY = Config.local_storage.upload.default_file_up
 INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.local_storage.upload.instant_upload_proof_block_size
 INSTANT_UPLOAD_PROOF_EXPIRY = Config.local_storage.upload.instant_upload_proof_expiry
 
+# 加密分片上传参数（前后端必须逐字节一致，见常量定义处注释）
+DEFAULT_CHUNK_SIZE = Config.local_storage.chunk.default_chunk_size
+DEFAULT_MAX_CHUNKS = Config.local_storage.chunk.default_max_chunks
+ENCRYPTION_ALGORITHM = Config.encryption.algorithm
+ENCRYPTION_WRAPPING_SCHEME = "server_master_v1"
+ENCRYPTION_KEY_VERSION = Config.encryption.master_key_version
+DEFAULT_PART_URL_BATCH_SIZE = Config.encryption.default_part_url_batch_size
+DEK_BYTES = 32
+CONTENT_NONCE_BYTES = 8
+GCM_TAG_BYTES = 16
+
 
 class FileUploadService(GenericService[UploadTask]):
     """通用文件上传编排：注册任务 -> 直传签名 -> 回调落地。
 
     通用部分（FileEntity / UploadTask / OSS / 秒传）在此统一处理，
     场景差异（如云盘建 DriveFile + 归属）通过 UploadSceneHandler 注入。
+
+    加密上传（encrypted=True）走分片路径：客户端分块 AES-GCM 加密后凭预签名 URL
+    直传 OSS，再调用 complete 接口由后端校验分片并落地。密钥由服务端托管
+    （DEK 由后端生成并用 E2EE_MASTER_KEY 包裹），后端可解密，非零知识 E2EE。
     """
 
     def __init__(self, session: Session):
@@ -63,6 +85,7 @@ class FileUploadService(GenericService[UploadTask]):
             file_info: str | None,
             scene: UploadScene,
             context: dict | None,
+            encrypted: bool = False,
     ) -> tuple[UploadTask | None, UploadSignature | None, PossessionChallenge | None]:
         if not is_valid_filename(file_name):
             raise FileNameInvalidException(file_name)
@@ -71,9 +94,74 @@ class FileUploadService(GenericService[UploadTask]):
         if size <= 0 or size > FileSize(MAX_FILE_SIZE, "B"):
             raise FileSizeInvalidException(except_size=f"0-{MAX_FILE_SIZE}", actual_size=str(size))
 
+        if encrypted and not Config.encryption.enabled:
+            raise FileUploadException(detail="encrypted upload is disabled by configuration")
+
         get_scene_handler(scene).authorize_upload(session=self.session, user_id=user_id, context=context)
 
-        # 秒传去重：内容已存在时不再直接绑定，而是签发「持有证明」挑战，通过后才复用 OSS 对象
+        # 秒传去重：内容已存在时不再直接绑定，而是签发「持有证明」挑战，通过后才复用 OSS 对象。
+        # 加密文件默认跳过去重：明文内容的 file_hash 与加密语义冲突（会泄露内容相等性），
+        # 且服务端持有证明需要读取明文区间。此处代码保留不删，由配置开关决定是否对加密文件启用。
+        if (not encrypted) or Config.encryption.dedup_enabled_for_encrypted:
+            challenge = self._issue_challenge_or_none(
+                user_id=user_id,
+                file_hash=file_hash,
+                file_size=file_size,
+                file_name=file_name,
+                file_info=file_info,
+                scene=scene,
+                context=context,
+            )
+            if challenge is not None:
+                return None, None, challenge
+
+        if encrypted:
+            return self._register_encrypted_upload_task(
+                user_id=user_id,
+                file_hash=file_hash,
+                file_size=file_size,
+                file_name=file_name,
+                file_info=file_info,
+                scene=scene,
+                context=context,
+            )
+
+        object_key = ObjectKeyBuilder.build(user_id=user_id, scene=scene)
+        signature = StorageService.create_upload_signature(object_key)
+
+        task = self.create_task(UploadTask.model_validate({
+            "user_id": user_id,
+            "scene": scene,
+            "file_hash": file_hash,
+            "file_size": file_size,
+            "file_name": file_name,
+            "file_info": file_info,
+            "context": context,
+            "object_key": object_key,
+            "status": UploadTaskStatus.PENDING,
+            "created_at": datetime.now(timezone.utc),
+            "expired_at": datetime.now(timezone.utc) + timedelta(seconds=DEFAULT_FILE_UPLOAD_SESSION_EXPIRY),
+        }))
+
+        user_logger.info(f"upload task registered: user_id={user_id}, file_name={file_name}, "
+                         f"object_key={object_key}, size={file_size}")
+        return task, signature, None
+
+    def _issue_challenge_or_none(
+            self,
+            *,
+            user_id: int,
+            file_hash: str,
+            file_size: int,
+            file_name: str,
+            file_info: str | None,
+            scene: UploadScene,
+            context: dict | None,
+    ) -> PossessionChallenge | None:
+        """秒传去重命中则返回持有证明挑战；未命中返回 None（调用方回退普通上传）。
+
+        加密上传启用去重时同样走此逻辑（此时哈希语义由调用方负责保证一致）。
+        """
         exists_file = FileService(self.session).get_file_by_hash(file_hash)
         if exists_file is not None:
             # 严格 size 匹配：哈希与大小必须同时命中才走秒传，否则视为探测，回退普通上传（不回显是否存在）
@@ -99,10 +187,49 @@ class FileUploadService(GenericService[UploadTask]):
                     scene=scene,
                     context=context,
                 )
-                return None, None, challenge
+                return challenge
 
+        return None
+
+    def _register_encrypted_upload_task(
+            self,
+            *,
+            user_id: int,
+            file_hash: str,
+            file_size: int,
+            file_name: str,
+            file_info: str | None,
+            scene: UploadScene,
+            context: dict | None,
+    ) -> tuple[UploadTask, UploadSignature, None]:
+        """创建加密分片上传任务：发起 OSS 分片上传、生成 DEK 并返回首批分片签名。"""
+        chunk_size = DEFAULT_CHUNK_SIZE
+        chunk_count = (file_size + chunk_size - 1) // chunk_size
+        if chunk_count <= 0 or chunk_count > DEFAULT_MAX_CHUNKS:
+            raise FileSizeInvalidException(
+                except_size=f"1-{DEFAULT_MAX_CHUNKS} chunks",
+                actual_size=str(chunk_count),
+            )
+        ciphertext_size = file_size + GCM_TAG_BYTES * chunk_count
+
+        raw_key = secrets.token_bytes(DEK_BYTES)
+        content_nonce = secrets.token_bytes(CONTENT_NONCE_BYTES).hex()
         object_key = ObjectKeyBuilder.build(user_id=user_id, scene=scene)
-        signature = StorageService.create_upload_signature(object_key)
+        oss_upload_id = StorageService.initiate_multipart_upload(object_key)
+
+        task_context = dict(context or {})
+        task_context["encryption"] = {
+            "algorithm": ENCRYPTION_ALGORITHM,
+            "wrapping_scheme": ENCRYPTION_WRAPPING_SCHEME,
+            "key_version": ENCRYPTION_KEY_VERSION,
+            # DEK 在任务完成前暂存于任务上下文，完成时转存到 file_encryption 表
+            "wrapped_key": wrap_data_key(raw_key),
+            "chunk_size": chunk_size,
+            "chunk_count": chunk_count,
+            "content_nonce": content_nonce,
+            "ciphertext_size": ciphertext_size,
+        }
+        task_context["multipart"] = {"oss_upload_id": oss_upload_id}
 
         task = self.create_task(UploadTask.model_validate({
             "user_id": user_id,
@@ -111,15 +238,40 @@ class FileUploadService(GenericService[UploadTask]):
             "file_size": file_size,
             "file_name": file_name,
             "file_info": file_info,
-            "context": context,
+            "context": task_context,
             "object_key": object_key,
             "status": UploadTaskStatus.PENDING,
             "created_at": datetime.now(timezone.utc),
             "expired_at": datetime.now(timezone.utc) + timedelta(seconds=DEFAULT_FILE_UPLOAD_SESSION_EXPIRY),
         }))
 
-        user_logger.info(f"upload task registered: user_id={user_id}, file_name={file_name}, "
-                         f"object_key={object_key}, size={file_size}")
+        batch_size = min(DEFAULT_PART_URL_BATCH_SIZE, chunk_count)
+        part_urls = StorageService.presign_upload_part(
+            object_key, oss_upload_id, list(range(1, batch_size + 1))
+        )
+
+        signature = UploadSignature(
+            upload_url=StorageService.build_host(),
+            method="PUT",
+            object_key=object_key,
+            expire_at=task.expired_at,
+            strategy="multipart",
+            multipart=MultipartUploadInfo(
+                algorithm=ENCRYPTION_ALGORITHM,
+                key=base64.b64encode(raw_key).decode("ascii"),
+                content_nonce=content_nonce,
+                chunk_size=chunk_size,
+                chunk_count=chunk_count,
+                plaintext_size=file_size,
+                ciphertext_size=ciphertext_size,
+                part_url_batch_size=DEFAULT_PART_URL_BATCH_SIZE,
+                next_part_number=batch_size + 1,
+                part_urls=part_urls,
+            ),
+        )
+
+        user_logger.info(f"encrypted upload task registered: user_id={user_id}, file_name={file_name}, "
+                         f"object_key={object_key}, size={file_size}, chunks={chunk_count}")
         return task, signature, None
 
     @transactional()
@@ -231,6 +383,144 @@ class FileUploadService(GenericService[UploadTask]):
             context=proof.context,
         )
 
+    # ------------------------------------------------------------------
+    # 加密分片上传：分批签发分片 URL -> 完成后校验分片并落地
+    # ------------------------------------------------------------------
+
+    def issue_part_urls(self, *, user_id: int, task_id: int, part_numbers: list[int]) -> list[PartUrl]:
+        """按批签发分片上传预签名地址（最多 max_part_url_batch_size 个/次）。"""
+        max_batch = Config.encryption.max_part_url_batch_size
+        if not part_numbers or len(part_numbers) > max_batch:
+            raise FileUploadException(detail=f"part_numbers size must be within 1-{max_batch}")
+
+        task = self._get_pending_multipart_task(user_id=user_id, task_id=task_id)
+        chunk_count = self._multipart_context(task)["encryption"]["chunk_count"]
+        for part_number in part_numbers:
+            if part_number < 1 or part_number > chunk_count:
+                raise FileUploadException(detail=f"part_number {part_number} out of range 1-{chunk_count}")
+
+        return StorageService.presign_upload_part(
+            task.object_key,
+            self._multipart_context(task)["multipart"]["oss_upload_id"],
+            part_numbers,
+        )
+
+    def complete_multipart_upload(self, *, user_id: int, task_id: int) -> FileEntity | None:
+        """校验所有分片（以 OSS ListParts 为准）后完成分片上传并落地。
+
+        返回 None 表示任务此前已完成（幂等重试）。
+        """
+        task = UploadTaskService(self.session).get_for_user(task_id, user_id)
+        if task is None or not (task.context or {}).get("multipart"):
+            security_logger.warning(
+                f"multipart complete on invalid task: user_id={user_id}, task_id={task_id}"
+            )
+            raise FileUploadSessionNotBelongsToUserException(user_id=user_id, session_id=str(task_id))
+
+        if task.status == UploadTaskStatus.COMPLETED:
+            return None
+        if task.status != UploadTaskStatus.PENDING or self._is_expired(task):
+            raise FileUploadSessionExpiredException()
+
+        context = self._multipart_context(task)
+        encryption = context["encryption"]
+        oss_upload_id = context["multipart"]["oss_upload_id"]
+
+        uploaded_parts = StorageService.list_parts(task.object_key, oss_upload_id)
+        self._verify_parts(
+            uploaded_parts,
+            file_size=task.file_size,
+            chunk_size=encryption["chunk_size"],
+            chunk_count=encryption["chunk_count"],
+        )
+
+        # 以 OSS 返回的 etag 为准完成分片合并，客户端上报的 etag 不参与决策
+        StorageService.complete_multipart_upload(
+            task.object_key,
+            oss_upload_id,
+            [(part_number, etag) for part_number, etag, _ in sorted(uploaded_parts)],
+        )
+        return self.finalize_encrypted(task)
+
+    def abort_multipart_upload(self, *, user_id: int, task_id: int) -> None:
+        """中止分片上传并清理 OSS 已上传分片（非 PENDING 任务幂等返回）。"""
+        task = UploadTaskService(self.session).get_for_user(task_id, user_id)
+        if task is None or not (task.context or {}).get("multipart"):
+            security_logger.warning(
+                f"multipart abort on invalid task: user_id={user_id}, task_id={task_id}"
+            )
+            raise FileUploadSessionNotBelongsToUserException(user_id=user_id, session_id=str(task_id))
+
+        if task.status != UploadTaskStatus.PENDING:
+            return
+
+        StorageService.abort_multipart_upload(
+            task.object_key, self._multipart_context(task)["multipart"]["oss_upload_id"]
+        )
+        self.mark_task_failed(task.id)
+
+    @staticmethod
+    def _multipart_context(task: UploadTask) -> dict:
+        context = task.context or {}
+        if not context.get("multipart") or not context.get("encryption"):
+            raise FileUploadSessionExpiredException()
+        return context
+
+    def _get_pending_multipart_task(self, *, user_id: int, task_id: int) -> UploadTask:
+        task = UploadTaskService(self.session).get_for_user(task_id, user_id)
+        if task is None or not (task.context or {}).get("multipart"):
+            security_logger.warning(
+                f"multipart task access denied: user_id={user_id}, task_id={task_id}"
+            )
+            raise FileUploadSessionNotBelongsToUserException(user_id=user_id, session_id=str(task_id))
+        if task.status != UploadTaskStatus.PENDING or self._is_expired(task):
+            raise FileUploadSessionExpiredException()
+        return task
+
+    @staticmethod
+    def _is_expired(task: UploadTask) -> bool:
+        expired_at = task.expired_at
+        if expired_at is None:
+            return False
+        if expired_at.tzinfo is None:
+            expired_at = expired_at.replace(tzinfo=timezone.utc)
+        return expired_at < datetime.now(timezone.utc)
+
+    @staticmethod
+    def _verify_parts(
+            uploaded_parts: list[tuple[int, str, int]],
+            *,
+            file_size: int,
+            chunk_size: int,
+            chunk_count: int,
+    ) -> None:
+        """以 OSS 权威分片大小校验完整性：分片号必须恰好覆盖 1..chunk_count，且长度符合加密布局。"""
+        actual_sizes = {part_number: size for part_number, _, size in uploaded_parts}
+        expected_numbers = set(range(1, chunk_count + 1))
+        if set(actual_sizes) != expected_numbers:
+            raise FileUploadNotCompleteException(
+                detail=f"uploaded parts {sorted(actual_sizes)} do not match expected 1..{chunk_count}"
+            )
+
+        last_plain_len = file_size - (chunk_count - 1) * chunk_size
+        for part_number, size in actual_sizes.items():
+            plain_len = chunk_size if part_number < chunk_count else last_plain_len
+            expected_size = plain_len + GCM_TAG_BYTES
+            if size != expected_size:
+                raise FileSizeInvalidException(
+                    except_size=str(expected_size),
+                    actual_size=str(size),
+                    detail=f"part_number={part_number}",
+                )
+
+    @transactional()
+    def mark_task_failed(self, task_id: int) -> None:
+        UploadTaskService(self.session).mark_failed(task_id)
+
+    @transactional()
+    def mark_task_expired(self, task_id: int) -> None:
+        UploadTaskService(self.session).mark_expired(task_id)
+
     async def handle_callback(self, request: Request) -> None:
         await StorageService.verify_callback(request)
 
@@ -250,6 +540,12 @@ class FileUploadService(GenericService[UploadTask]):
         task = UploadTaskService(self.session).get_by_object_key(object_key)
         if task is None:
             raise FileUploadSessionExpiredException()
+        if (task.context or {}).get("encryption") is not None:
+            # 加密任务通过分片上传，OSS 表单回调不会触发；只能由 /upload/multipart/complete 落地
+            security_logger.warning(
+                f"form callback ignored for encrypted task: object_key={object_key}, task_id={task.id}"
+            )
+            return
         if task.status != UploadTaskStatus.PENDING:
             # 重复回调或已处理，幂等返回
             return
@@ -276,4 +572,43 @@ class FileUploadService(GenericService[UploadTask]):
         )
         UploadTaskService(self.session).mark_completed(task.id)
         user_logger.info(f"upload finalized: user_id={task.user_id}, file_name={task.file_name}, file_id={file_entity.id}")
+        return file_entity
+
+    @transactional()
+    def finalize_encrypted(self, task: UploadTask) -> FileEntity:
+        """加密分片上传落地：FileEntity.hash 置空 + 写入加密元数据 + 场景归属。"""
+        context = self._multipart_context(task)
+        encryption = context["encryption"]
+
+        # hash 置空：结构上让加密文件永远无法命中秒传去重（无论去重代码是否被调用）
+        file_entity = FileService(self.session).complete_upload(
+            created_at=datetime.now(timezone.utc),
+            original_name=task.file_name,
+            storage_type=StorageType.OSS,
+            size=task.file_size,
+            uri=StorageService.build_uri(task.object_key),
+            info=task.file_info,
+            file_hash=None,
+        )
+        FileEncryptionService(self.session).create_for_file(
+            file_id=file_entity.id,
+            owner_user_id=task.user_id,
+            algorithm=encryption["algorithm"],
+            wrapping_scheme=encryption["wrapping_scheme"],
+            key_version=encryption["key_version"],
+            raw_key=unwrap_data_key(encryption["wrapped_key"]),
+            chunk_size=encryption["chunk_size"],
+            chunk_count=encryption["chunk_count"],
+            content_nonce=encryption["content_nonce"],
+            ciphertext_size=encryption["ciphertext_size"],
+        )
+        get_scene_handler(task.scene).finalize(
+            session=self.session,
+            user_id=task.user_id,
+            file_entity=file_entity,
+            context=task.context,
+        )
+        UploadTaskService(self.session).mark_completed(task.id)
+        user_logger.info(f"encrypted upload finalized: user_id={task.user_id}, file_name={task.file_name}, "
+                         f"file_id={file_entity.id}, chunks={encryption['chunk_count']}")
         return file_entity

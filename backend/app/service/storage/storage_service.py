@@ -2,6 +2,7 @@ from sqlmodel import Session
 
 from app.enum.storage_type import StorageType
 from app.schema.response.download_url import DownloadURL
+from app.schema.response.multipart_upload import PartUrl
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.base import StorageBackend
 from app.service.storage.database_storage_backend import DatabaseStorageBackend
@@ -48,6 +49,10 @@ class StorageService:
         return cls.get_backend(StorageType.OSS).build_uri(object_key)
 
     @classmethod
+    def build_host(cls) -> str:
+        return cls.get_backend(StorageType.OSS).build_host()
+
+    @classmethod
     async def verify_callback(cls, request) -> None:
         await cls.get_backend(StorageType.OSS).verify_callback(request)
 
@@ -84,3 +89,35 @@ class StorageService:
             offset=offset,
             length=length,
         )
+
+    # ---------------------- 分片上传（加密上传用） ----------------------
+
+    @classmethod
+    def initiate_multipart_upload(cls, object_key: str) -> str:
+        return cls.get_backend(StorageType.OSS).initiate_multipart_upload(object_key)
+
+    @classmethod
+    def presign_upload_part(
+            cls,
+            object_key: str,
+            upload_id: str,
+            part_numbers: list[int],
+    ) -> list[PartUrl]:
+        return cls.get_backend(StorageType.OSS).presign_upload_part(object_key, upload_id, part_numbers)
+
+    @classmethod
+    def list_parts(cls, object_key: str, upload_id: str) -> list[tuple[int, str, int]]:
+        return cls.get_backend(StorageType.OSS).list_parts(object_key, upload_id)
+
+    @classmethod
+    def complete_multipart_upload(
+            cls,
+            object_key: str,
+            upload_id: str,
+            parts: list[tuple[int, str]],
+    ) -> None:
+        cls.get_backend(StorageType.OSS).complete_multipart_upload(object_key, upload_id, parts)
+
+    @classmethod
+    def abort_multipart_upload(cls, object_key: str, upload_id: str) -> None:
+        cls.get_backend(StorageType.OSS).abort_multipart_upload(object_key, upload_id)
