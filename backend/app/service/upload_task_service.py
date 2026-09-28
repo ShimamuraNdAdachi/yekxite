@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
+from app.db.decorators import handle_db_error
 from app.entity.persistent.upload_task import UploadTask
 from app.enum.upload_task_status import UploadTaskStatus
 from app.service.common_service import GenericService
@@ -41,16 +42,19 @@ class UploadTaskService(GenericService[UploadTask]):
                 expired_tasks.append(task)
         return expired_tasks
 
+    @handle_db_error()
     def mark_completed(self, task_id: int) -> None:
         task = self.get_by_id(task_id)
         if task is not None:
             task.status = UploadTaskStatus.COMPLETED
 
+    @handle_db_error()
     def mark_failed(self, task_id: int) -> None:
         task = self.get_by_id(task_id)
         if task is not None:
             task.status = UploadTaskStatus.FAILED
 
+    @handle_db_error()
     def mark_expired(self, task_id: int) -> None:
         task = self.get_by_id(task_id)
         if task is not None:
