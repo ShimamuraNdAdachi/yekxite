@@ -37,6 +37,12 @@ oss_endpoint = f"{OSS_URL}-{region}.{endpoint}"
 host = f"https://{bucket}.{oss_endpoint}"
 
 
+def _unwrap_service_error(exc: oss_exceptions.OperationError) -> oss_exceptions.ServiceError | None:
+    """取出 SDK 包装的 OSS 服务端错误；网络/客户端错误返回 None。"""
+    error = exc.unwrap()
+    return error if isinstance(error, oss_exceptions.ServiceError) else None
+
+
 @contextmanager
 def _translate_oss_errors(operation: str) -> Generator[None]:
     """把 OSS 的 403 AccessDenied 转成明确的业务异常。
@@ -48,11 +54,8 @@ def _translate_oss_errors(operation: str) -> Generator[None]:
     try:
         yield
     except oss_exceptions.OperationError as exc:
-        service_error = exc.unwrap()
-        if (
-                isinstance(service_error, oss_exceptions.ServiceError)
-                and service_error.status_code == status.HTTP_403_FORBIDDEN
-        ):
+        service_error = _unwrap_service_error(exc)
+        if service_error is not None and service_error.status_code == status.HTTP_403_FORBIDDEN:
             app_logger.error(
                 f"OSS access denied: operation={operation}, code={service_error.code}, "
                 f"request_id={service_error.request_id}, message={service_error.message}"
@@ -365,11 +368,8 @@ class OssService(DirectUploadBackend):
                     upload_id=upload_id,
                 ))
             except oss_exceptions.OperationError as exc:
-                service_error = exc.unwrap()
-                if (
-                        isinstance(service_error, oss_exceptions.ServiceError)
-                        and service_error.code == "NoSuchUpload"
-                ):
+                service_error = _unwrap_service_error(exc)
+                if service_error is not None and service_error.code == "NoSuchUpload":
                     # 幂等：upload 已经完成/中止，或 OSS 侧已过期清理，没有残片可回收
                     app_logger.info(
                         f"OSS multipart upload already gone, nothing to abort: "
