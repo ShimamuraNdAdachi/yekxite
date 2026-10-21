@@ -44,10 +44,10 @@ from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
 from app.utils.storage.object_key import ObjectKeyBuilder
 
-MAX_FILE_SIZE = Config.local_storage.chunk.default_max_file_size
-DEFAULT_FILE_UPLOAD_SESSION_EXPIRY = Config.local_storage.upload.default_file_upload_session_expiry
-INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.local_storage.upload.instant_upload_proof_block_size
-INSTANT_UPLOAD_PROOF_EXPIRY = Config.local_storage.upload.instant_upload_proof_expiry
+MAX_FILE_SIZE = Config.upload.chunk.default_max_file_size
+DEFAULT_FILE_UPLOAD_SESSION_EXPIRY = Config.upload.default_file_upload_session_expiry
+INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.upload.instant_upload_proof_block_size
+INSTANT_UPLOAD_PROOF_EXPIRY = Config.upload.instant_upload_proof_expiry
 
 # 加密分片上传参数（前后端必须逐字节一致，见常量定义处注释）
 # 分块大小/批次数在调用处读 Config，避免 import 期固化导致配置校验被绕过
@@ -216,7 +216,7 @@ class FileUploadService(GenericService[UploadTask]):
     ) -> tuple[UploadTask, UploadSignature, None]:
         """创建加密分片上传任务：发起 OSS 分片上传、生成 DEK 并返回首批分片签名。"""
         chunk_size = Config.encryption.default_chunk_size
-        max_chunks = Config.local_storage.chunk.default_max_chunks
+        max_chunks = Config.upload.chunk.default_max_chunks
         batch_size_limit = Config.encryption.default_part_url_batch_size
         chunk_count = (file_size + chunk_size - 1) // chunk_size
         if chunk_count <= 0 or chunk_count > max_chunks:
@@ -368,7 +368,7 @@ class FileUploadService(GenericService[UploadTask]):
     ) -> FileEntity:
         """校验秒传持有证明，通过后复用已有 OSS 对象完成绑定。"""
         # 防御性校验：总开关关闭后，即使存在历史挑战也不得再完成秒传绑定
-        if not Config.local_storage.upload.instant_upload_enabled:
+        if not Config.upload.instant_upload_enabled:
             security_logger.warning(
                 f"instant upload proof rejected (disabled by config): user_id={user_id}"
             )

@@ -478,7 +478,7 @@ Authorization: Bearer {access_token}
 ## File Upload Limits
 
 - For plaintext uploads the client POSTs the **whole file** to object storage via the OSS PostObject form — no chunking
-- For encrypted uploads (steps 4–7) the client encrypts per chunk (AES-GCM) and PUTs each ciphertext part via OSS Multipart Upload; chunk size is `Config.local_storage.chunk.default_chunk_size` (5 MiB)
+- For encrypted uploads (steps 4–7) the client encrypts per chunk (AES-GCM) and PUTs each ciphertext part via OSS Multipart Upload; chunk size is `Config.upload.chunk.default_chunk_size` (5 MiB)
 - Allowed file types: `video/mp4`, `application/zip` (advisory only; not enforced by the backend)
 - Max file size (50GB) and chunk size come from the config endpoint (`max_chunks` is a legacy field with no effect)
-- Instant upload (dedup): while `local_storage.upload.instant_upload_enabled` is on (default), the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused. When the master switch is off, no lookup or challenge occurs — every upload is a normal upload and `/upload/proof` returns 400
+- Instant upload (dedup): while `upload.instant_upload_enabled` is on (default), the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused. When the master switch is off, no lookup or challenge occurs — every upload is a normal upload and `/upload/proof` returns 400

@@ -13,23 +13,40 @@ auth:
   user_max_login_limit: 10
 
 
-local_storage:
-  file_local_storage_dir: ./files
-
-  upload:
-    instant_upload_enabled: true               # 秒传总开关：false 时所有文件（含加密）都不参与秒传，优先级高于 encryption.dedup_enabled_for_encrypted
-    default_file_upload_session_expiry: 7200   # seconds
-    user_max_upload_sessions: 100
-    instant_upload_proof_block_size: 1048576   # 秒传持有证明抽样块大小（1MB）
-    instant_upload_proof_expiry: 300           # 持有证明挑战过期时间（秒）
-    instant_upload_proof_rate_window: 60       # 秒传命中限流窗口（秒）
-    instant_upload_proof_max_attempts: 10      # 窗口内每用户最多秒传命中次数
-    instant_upload_proof_max_attempts_per_hash: 50  # 窗口内同一哈希最多命中次数
+upload:
+  instant_upload_enabled: true               # 秒传总开关：false 时所有文件（含加密）都不参与秒传，优先级高于 encryption.dedup_enabled_for_encrypted
+  default_file_upload_session_expiry: 7200   # seconds
+  user_max_upload_sessions: 100
+  instant_upload_proof_block_size: 1048576   # 秒传持有证明抽样块大小（1MB）
+  instant_upload_proof_expiry: 300           # 持有证明挑战过期时间（秒）
+  instant_upload_proof_rate_window: 60       # 秒传命中限流窗口（秒）
+  instant_upload_proof_max_attempts: 10      # 窗口内每用户最多秒传命中次数
+  instant_upload_proof_max_attempts_per_hash: 50  # 窗口内同一哈希最多命中次数
 
   chunk:
-    default_chunk_size: 5242880                # 5MB
+    default_chunk_size: 5242880                # 5MB，仍与 encryption.default_chunk_size 强一致
     default_max_file_size: 53687091200         # 50GB
     default_max_chunks: 10000
+
+  scenes:
+    drive:
+      max_file_size: 53687091200               # 50GB
+    music:
+      max_file_size: 1073741824                # 1GB
+      allowed_extensions: [mp3, flac, wav, m4a, aac, ogg]
+      encryption_allowed: true
+      dedup_enabled: true
+      session_expiry: 7200                     # seconds
+    video:
+      max_file_size: 53687091200               # 50GB
+      allowed_extensions: [mp4, webm, mkv, mov]
+      encryption_allowed: false                # 与播放能力一起决策，见第八节
+      dedup_enabled: true
+      session_expiry: 86400                    # seconds，大文件给更长会话
+
+
+local_storage:
+  file_local_storage_dir: ./files
 
 
 cleanup:
@@ -42,7 +59,7 @@ encryption:
   algorithm: AES-256-GCM-CHUNKED
   master_key_version: 1
   min_part_size: 102400              # 100KiB，OSS 非末块分片下限
-  default_chunk_size: 5242880        # 必须与 local_storage.chunk.default_chunk_size 一致，且 >= min_part_size
+  default_chunk_size: 5242880        # 必须与 upload.chunk.default_chunk_size 一致，且 >= min_part_size
   default_part_url_batch_size: 20    # 建任务时返回的首批分片 URL 数量
   max_part_url_batch_size: 100       # 单次请求可申请的分片 URL 上限
   dedup_enabled_for_encrypted: false # 加密文件去重的预留开关（当前不生效：命中明文对象会静默加密降级，服务端回退为正常加密上传）；总开关关闭时一律禁用

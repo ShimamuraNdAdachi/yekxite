@@ -33,9 +33,9 @@ from app.service.drive_file_upload_service import DriveFileUploadService
 
 router = APIRouter(prefix=f"/{FILE_UPLOAD_URL}", tags=["upload"])
 
-DEFAULT_CHUNK_SIZE = Config.local_storage.chunk.default_chunk_size
-DEFAULT_MAX_FILE_SIZE = Config.local_storage.chunk.default_max_file_size
-DEFAULT_MAX_CHUNKS = Config.local_storage.chunk.default_max_chunks
+DEFAULT_CHUNK_SIZE = Config.upload.chunk.default_chunk_size
+DEFAULT_MAX_FILE_SIZE = Config.upload.chunk.default_max_file_size
+DEFAULT_MAX_CHUNKS = Config.upload.chunk.default_max_chunks
 
 
 @router.get(f"/{FILE_UPLOAD_CONFIG_URL}")
@@ -50,7 +50,7 @@ def get_file_upload_config():
             "allowed_types": ["video/mp4", "application/zip"],
             "disallowed_types": [],
             # 秒传总开关：前端据此决定是否计算文件 MD5（关闭时无需内容寻址）
-            "instant_upload_enabled": Config.local_storage.upload.instant_upload_enabled,
+            "instant_upload_enabled": Config.upload.instant_upload_enabled,
             # 客户端加密上传能力（前端据此显示加密开关）
             "encryption_enabled": Config.encryption.enabled,
             "encryption_algorithm": Config.encryption.algorithm,

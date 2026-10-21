@@ -20,7 +20,7 @@ from test.api.routes.file.test_upload import (
 from test.api.routes.file.test_create_folder import FOLDER_BASE, _create_folder
 from test.utils import register_and_login
 
-MAX_FILE_SIZE = Config.local_storage.chunk.default_max_file_size
+MAX_FILE_SIZE = Config.upload.chunk.default_max_file_size
 
 
 @pytest.fixture(autouse=True)

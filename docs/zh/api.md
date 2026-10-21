@@ -444,7 +444,7 @@ Authorization: Bearer {access_token}
 ## 文件上传限制
 
 - 明文上传将整个文件通过 OSS PostObject 表单直传到对象存储，**不做分片上传**
-- 加密上传（第 4–7 步）按分块 AES-GCM 加密后 `PUT` 密文分片（OSS Multipart Upload），分块大小为 `Config.local_storage.chunk.default_chunk_size`（5 MiB）
+- 加密上传（第 4–7 步）按分块 AES-GCM 加密后 `PUT` 密文分片（OSS Multipart Upload），分块大小为 `Config.upload.chunk.default_chunk_size`（5 MiB）
 - 允许的文件类型：video/mp4, application/zip（该列表目前仅为约定值，后端未强制校验）
 - 单文件最大 50GB、分片大小等参数通过上传配置接口获取（`max_chunks` 为历史遗留字段，当前无实际作用）
-- 秒传去重：`local_storage.upload.instant_upload_enabled`（默认开启）开启时，上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象；总开关关闭时不查重、不签发挑战，所有上传均为普通上传，`/upload/proof` 返回 400
+- 秒传去重：`upload.instant_upload_enabled`（默认开启）开启时，上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象；总开关关闭时不查重、不签发挑战，所有上传均为普通上传，`/upload/proof` 返回 400

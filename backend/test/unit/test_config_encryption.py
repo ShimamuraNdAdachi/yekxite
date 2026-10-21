@@ -59,19 +59,19 @@ class TestInstantUploadPolicy:
     """秒传总开关优先于加密去重开关。"""
 
     def test_master_switch_off_disables_everything(self, monkeypatch):
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", False)
         monkeypatch.setattr(Config.encryption, "dedup_enabled_for_encrypted", True)
 
         assert Config.is_instant_upload_enabled(encrypted=False) is False
         assert Config.is_instant_upload_enabled(encrypted=True) is False
 
     def test_master_switch_on_enables_plaintext(self, monkeypatch):
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", True)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", True)
 
         assert Config.is_instant_upload_enabled(encrypted=False) is True
 
     def test_encrypted_requires_both_switches(self, monkeypatch):
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", True)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", True)
         monkeypatch.setattr(Config.encryption, "dedup_enabled_for_encrypted", False)
         assert Config.is_instant_upload_enabled(encrypted=True) is False
 
@@ -84,7 +84,7 @@ class TestLoadedConfigConsistency:
 
     def test_plaintext_and_encrypted_chunk_size_agree(self):
         assert (
-            Config.local_storage.chunk.default_chunk_size
+            Config.upload.chunk.default_chunk_size
             == Config.encryption.default_chunk_size
         )
 

@@ -21,6 +21,12 @@ class AuthConfig(BaseModel):
     user_max_login_limit: int
 
 
+class ChunkConfig(BaseModel):
+    default_chunk_size: int
+    default_max_file_size: int
+    default_max_chunks: int
+
+
 class UploadConfig(BaseModel):
     # 秒传总开关：关闭后所有上传（含加密文件）都不参与去重，
     # 优先级高于 encryption.dedup_enabled_for_encrypted
@@ -34,18 +40,11 @@ class UploadConfig(BaseModel):
     instant_upload_proof_rate_window: int
     instant_upload_proof_max_attempts: int
     instant_upload_proof_max_attempts_per_hash: int
-
-
-class ChunkConfig(BaseModel):
-    default_chunk_size: int
-    default_max_file_size: int
-    default_max_chunks: int
+    chunk: ChunkConfig
 
 
 class LocalStorageConfig(BaseModel):
     file_local_storage_dir: str
-    upload: UploadConfig
-    chunk: ChunkConfig
 
 
 class CleanupConfig(BaseModel):
@@ -61,13 +60,13 @@ class EncryptionConfig(BaseModel):
     master_key_version: int
     # OSS 非末块分片最小 100KiB
     min_part_size: int
-    # 客户端加密分块大小（须与 local_storage.chunk.default_chunk_size 一致，见下方校验）
+    # 客户端加密分块大小（须与 upload.chunk.default_chunk_size 一致，见下方校验）
     default_chunk_size: int
     default_part_url_batch_size: int
     max_part_url_batch_size: int
     # 加密文件去重的预留开关，默认关闭。当前即使开启也不生效：加密文件不存明文
     # hash，命中只可能是明文对象，复用会造成静默加密降级，服务端会回退为正常加密上传。
-    # 总开关 local_storage.upload.instant_upload_enabled 关闭时更是一律禁用。
+    # 总开关 upload.instant_upload_enabled 关闭时更是一律禁用。
     dedup_enabled_for_encrypted: bool = False
 
     @model_validator(mode="after")
@@ -164,6 +163,7 @@ class Configuration(BaseSettings):
 
     app: AppConfig
     auth: AuthConfig
+    upload: UploadConfig
     local_storage: LocalStorageConfig
     cleanup: CleanupConfig
     oss: OssConfig
@@ -175,11 +175,11 @@ class Configuration(BaseSettings):
 
         否则「上传前预校验」用的 chunk_size 与实际加密切分大小会互相矛盾。
         """
-        plain_chunk_size = self.local_storage.chunk.default_chunk_size
+        plain_chunk_size = self.upload.chunk.default_chunk_size
         encrypted_chunk_size = self.encryption.default_chunk_size
         if plain_chunk_size != encrypted_chunk_size:
             raise ValueError(
-                "local_storage.chunk.default_chunk_size "
+                "upload.chunk.default_chunk_size "
                 f"({plain_chunk_size}) must equal "
                 f"encryption.default_chunk_size ({encrypted_chunk_size})"
             )
@@ -188,7 +188,7 @@ class Configuration(BaseSettings):
     def is_instant_upload_enabled(self, *, encrypted: bool = False) -> bool:
         """返回配置层面的秒传去重策略。
 
-        优先级：``local_storage.upload.instant_upload_enabled``（总开关）
+        优先级：``upload.instant_upload_enabled``（总开关）
         > ``encryption.dedup_enabled_for_encrypted``（仅加密上传）。
 
         总开关关闭时，无论加密去重开关如何配置都不参与秒传；总开关开启时，
@@ -196,7 +196,7 @@ class Configuration(BaseSettings):
         注意：加密上传即使此处返回 True，服务层也会因「复用明文对象会造成静默
         加密降级」而回退为正常加密上传（见 FileUploadService.register_upload_task）。
         """
-        if not self.local_storage.upload.instant_upload_enabled:
+        if not self.upload.instant_upload_enabled:
             return False
         return (not encrypted) or self.encryption.dedup_enabled_for_encrypted
 
@@ -231,4 +231,4 @@ if __name__ == "__main__":
     print("Config dir", __file__)
     print("project base dir:", BASE_DIR)
     print(".env absolute dir:", BASE_DIR / ".env")
-    print(Config.local_storage.upload.user_max_upload_sessions)
+    print(Config.upload.user_max_upload_sessions)

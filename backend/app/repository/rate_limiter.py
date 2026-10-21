@@ -62,7 +62,7 @@ class SlidingWindowRateLimiter:
         return len(self._events)
 
 
-_upload = Config.local_storage.upload
+_upload = Config.upload
 
 # 秒传命中限流：压制哈希 oracle 探测（按用户 / 按哈希）
 instant_upload_user_limiter = SlidingWindowRateLimiter(

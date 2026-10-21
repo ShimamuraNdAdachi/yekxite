@@ -245,7 +245,7 @@ class TestEncryptedDedupPrecedence:
             instant_upload_enabled, encrypted_dedup_enabled,
     ):
         monkeypatch.setattr(
-            Config.local_storage.upload, "instant_upload_enabled", instant_upload_enabled
+            Config.upload, "instant_upload_enabled", instant_upload_enabled
         )
         monkeypatch.setattr(
             Config.encryption, "dedup_enabled_for_encrypted", encrypted_dedup_enabled

@@ -31,7 +31,7 @@
 - ID 对外加密：`SecretID = Annotated[int, EncryptedID]`（hashids，salt=`ID_SECRET_SALT`，min_length=8）；在 API 边界自动加解密——路径/查询参数、请求体字段标注 `SecretID` 即自动解密为 `int`；**响应字段标注 `SecretIDOut`**（`SecretID` 只接受字符串输入，不能用于出参），由序列化器自动加密；service 全程只收 `int`（根目录哨兵 `ROOT_FOLDER_NAME` 在 route 转换为 `None`）
 - service 构造器收 `session`；写操作加 `@transactional()`（自动 commit/rollback + refresh，见 `db/decorators.py`）；可继承 `SoftDeleteService[Entity]` 获得 create/soft_delete/update_by_id/get_by_id
 - 异常：`exception/errors.py` 自定义层级（`ApplicationError` → `BusinessException`/`InternalException` → 领域异常，带 code/message/detail）；消息在 `constant/message/exceptions.py`；经 `exception/register.py` 注册全局处理
-- 配置：`core/config.py` 的 `Configuration(BaseSettings)`；敏感项读 `backend/.env`（DATABASE_URL、JWT_SECRET_KEY、ID_SECRET_SALT、OSS_*），非敏感读 `backend/config.yml`（`YamlConfigSettingsSource`），嵌套分隔符 `__`；访问如 `Config.local_storage.upload.default_file_upload_session_expiry`
+- 配置：`core/config.py` 的 `Configuration(BaseSettings)`；敏感项读 `backend/.env`（DATABASE_URL、JWT_SECRET_KEY、ID_SECRET_SALT、OSS_*），非敏感读 `backend/config.yml`（`YamlConfigSettingsSource`），嵌套分隔符 `__`；访问如 `Config.upload.default_file_upload_session_expiry`
 - 分页：`schema/page.py` 的 `Page[T]`（items/total/page/page_size）；service 返回 `(rows, total)`，route 组 `Page[T]`
 - 实体：SQLModel `table=True`，显式 `__tablename__`；软删除字段 `is_deleted` / `is_visible`；时间戳 `created_at` / `updated_at`（UTC）；用 `@classmethod from_xxx(...)` 做 request→entity 转换
 
@@ -44,11 +44,11 @@
 - 开发代理：`vite.config.ts` 把 `/api` 代理到 `http://localhost:8000`
 
 ## 关键约定（上传）
-- 秒传去重基于文件级 `file_hash`（前端 spark-md5 计算，后端仅去重与存储，不重算内容哈希）；总开关 `Config.local_storage.upload.instant_upload_enabled` 关闭后所有上传（含加密）跳过去重，且 `/upload/proof` 拒绝历史挑战；前端从 `/upload/config` 读取该开关，关闭时跳过 MD5
+- 秒传去重基于文件级 `file_hash`（前端 spark-md5 计算，后端仅去重与存储，不重算内容哈希）；总开关 `Config.upload.instant_upload_enabled` 关闭后所有上传（含加密）跳过去重，且 `/upload/proof` 拒绝历史挑战；前端从 `/upload/config` 读取该开关，关闭时跳过 MD5
 - 文件字节不经过后端，客户端直传 OSS；后端仅用 STS 临时凭证签发上传签名
 - 上传会话 `UploadTask` 持久化到 DB，记录 2 小时过期时间；明文回调仍只记录不强制，加密分片路径已强制校验并由 `clean_up_stale_multipart_uploads_tasks` 定时清理
-- 明文文件整体直传（无分片）；`Config.local_storage.chunk.*` 对明文路径为历史遗留配置，前端已调用上传配置接口做预校验（后端仍按 50GB 兜底）
-- **客户端加密上传**（可选开关，`Config.encryption.enabled`）：每文件 DEK + 8 字节 nonce，按 `default_chunk_size` 分块 AES-GCM 后走 OSS Multipart Upload，落地写 `file_encryption` 表；DEK 由服务端用 `E2EE_MASTER_KEY` 包裹托管（**后端可解密，非零知识 E2EE**）；加密任务跳过秒传去重且 `FileEntity.hash` 置 NULL，去重代码保留在 `Config.encryption.dedup_enabled_for_encrypted` 预留开关后（从属于秒传总开关 `local_storage.upload.instant_upload_enabled`；即使开启也回退为正常加密上传，避免复用明文对象造成静默加密降级）
+- 明文文件整体直传（无分片）；`Config.upload.chunk.*` 对明文路径为历史遗留配置，前端已调用上传配置接口做预校验（后端仍按 50GB 兜底）
+- **客户端加密上传**（可选开关，`Config.encryption.enabled`）：每文件 DEK + 8 字节 nonce，按 `default_chunk_size` 分块 AES-GCM 后走 OSS Multipart Upload，落地写 `file_encryption` 表；DEK 由服务端用 `E2EE_MASTER_KEY` 包裹托管（**后端可解密，非零知识 E2EE**）；加密任务跳过秒传去重且 `FileEntity.hash` 置 NULL，去重代码保留在 `Config.encryption.dedup_enabled_for_encrypted` 预留开关后（从属于秒传总开关 `upload.instant_upload_enabled`；即使开启也回退为正常加密上传，避免复用明文对象造成静默加密降级）
 - 文件元信息存 `file` 表（FileEntity），归属关系存 `drive_file_share` 表（owner/editor/viewer）
 - 详见 `docs/zh/upload-flow.md`
 

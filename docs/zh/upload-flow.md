@@ -14,12 +14,12 @@
 ## 关键约定
 
 - 秒传去重基于文件级 `file_hash`（前端 `spark-md5` 计算，后端仅用于去重与存储，不重新计算内容哈希）
-- **秒传总开关**：`Config.local_storage.upload.instant_upload_enabled`（默认开启）。关闭后所有上传（含加密文件）都不参与秒传，`/upload/proof` 也会拒绝历史挑战；其优先级高于 `Config.encryption.dedup_enabled_for_encrypted`（后者为预留开关，见下文）。前端从 `/upload/config` 的 `instant_upload_enabled` 获知状态，关闭时跳过 MD5 计算并传空 `file_hash`，后端落库时归一为 NULL；空哈希永不参与去重查询
+- **秒传总开关**：`Config.upload.instant_upload_enabled`（默认开启）。关闭后所有上传（含加密文件）都不参与秒传，`/upload/proof` 也会拒绝历史挑战；其优先级高于 `Config.encryption.dedup_enabled_for_encrypted`（后者为预留开关，见下文）。前端从 `/upload/config` 的 `instant_upload_enabled` 获知状态，关闭时跳过 MD5 计算并传空 `file_hash`，后端落库时归一为 NULL；空哈希永不参与去重查询
 - **秒传命中不再直接绑定**：服务端签发「持有证明」挑战，从 OSS 随机抽样一个字节区间预计算 `sha256(challenge_token || 区间字节)`，客户端必须证明自己真正持有该内容才能复用已有对象，防止仅凭哈希越权读取他人文件（IDOR）
-- 抽样块大小 / 挑战过期 / 限流参数见 `Config.local_storage.upload.instant_upload_proof_*`；挑战与限流为进程内存态
+- 抽样块大小 / 挑战过期 / 限流参数见 `Config.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
-- 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.local_storage.upload.default_file_upload_session_expiry`）；明文路径的 `handle_callback` 仍不校验 `expired_at`，但**加密分片路径会强制校验**（`part-urls`/`complete` 均拒绝过期任务），并由 `clean_up_stale_multipart_uploads_tasks` 定时清理超时未完成的分片（`Config.cleanup.stale_multipart_clean_up_time`）
-- 明文文件**整体直传**（不做分片），`Config.local_storage.chunk.*` 的分片大小/最大文件对明文路径仍是历史遗留配置；加密上传则按 `default_chunk_size` 分块并对接 OSS Multipart Upload
+- 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.upload.default_file_upload_session_expiry`）；明文路径的 `handle_callback` 仍不校验 `expired_at`，但**加密分片路径会强制校验**（`part-urls`/`complete` 均拒绝过期任务），并由 `clean_up_stale_multipart_uploads_tasks` 定时清理超时未完成的分片（`Config.cleanup.stale_multipart_clean_up_time`）
+- 明文文件**整体直传**（不做分片），`Config.upload.chunk.*` 的分片大小/最大文件对明文路径仍是历史遗留配置；加密上传则按 `default_chunk_size` 分块并对接 OSS Multipart Upload
 - 前端会调用 `/upload/config` 做上传前预校验（大小上限 / 类型黑名单，配置获取失败时跳过，最终准入仍由后端判定）
 - 下载链接由 OSS 预签名生成（`GET /drive/file/download-url`），bucket 以数据库 `FileEntity.uri` 解析为准；上传 bucket 来自 env `OSS_BUCKET`
 - 文件元信息存 `file` 表（`FileEntity`），与用户的归属关系存 `drive_file_share` 表（owner/editor/viewer）
@@ -40,7 +40,7 @@
 ### 加密上传关键约定
 
 - **非零知识**：DEK 由服务端生成并用 `E2EE_MASTER_KEY` 包裹存储，后端可解密；TLS 终结层可见 DEK；有读权限（owner/editor/viewer）即等于有解密能力。`file_encryption.wrapping_scheme` / `key_version` 是升级到真正端到端加密的接缝
-- 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，`Config.encryption.dedup_enabled_for_encrypted` 为预留开关，且**从属于秒传总开关** `Config.local_storage.upload.instant_upload_enabled`（总开关关闭时一律禁用）。加密文件不存明文 hash，命中只可能是明文对象，复用会造成静默加密降级，因此即使预留开关开启，服务端也回退为正常加密上传；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
+- 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，`Config.encryption.dedup_enabled_for_encrypted` 为预留开关，且**从属于秒传总开关** `Config.upload.instant_upload_enabled`（总开关关闭时一律禁用）。加密文件不存明文 hash，命中只可能是明文对象，复用会造成静默加密降级，因此即使预留开关开启，服务端也回退为正常加密上传；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
 - OSS 表单回调只对 PostObject 触发，**不适用于** `CompleteMultipartUpload`；加密任务由客户端凭 Bearer + 任务归属调 `/upload/multipart/complete` 落地，`handle_callback` 对带 `encryption` 上下文的任务直接返回
 - 只新增 `file_encryption` 一张表（`create_all` 可在已有库建缺失的新表，但不会 ALTER 旧表）；加密/分片参数全部塞进已有 `UploadTask.context` JSON 列，因此本次无需迁移
 - **OSS CORS 是硬前提**：bucket 必须允许 Web 源、方法 `PUT/GET/HEAD`（`PUT` 用于分片上传，`GET` + `Range` 用于下载解密）。分片 ETag 由服务端经 `ListParts` 获取，客户端不读取响应头，因此无需暴露 `ETag`

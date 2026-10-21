@@ -130,7 +130,7 @@ class TestCallbackPersistsMetadata:
 
     def test_empty_hash_is_persisted_as_null(self, test_client, db_session, monkeypatch):
         """总开关关闭时前端传空 file_hash：落库必须归一为 NULL，避免空串参与去重。"""
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", False)
         _, token = register_and_login(test_client)
         object_key, _ = _register_task(
             test_client, token, monkeypatch, file_hash="", file_size=128

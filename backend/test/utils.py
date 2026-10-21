@@ -10,7 +10,7 @@ from app.utils.file import get_file_md5
 
 fake = Faker()
 USERNAME_PATTERN = r'^[a-zA-Z][a-zA-Z0-9_]{0,14}$'
-DEFAULT_CHUNK_SIZE = Config.local_storage.chunk.default_chunk_size
+DEFAULT_CHUNK_SIZE = Config.upload.chunk.default_chunk_size
 
 
 def split_file(file_path: Path, chunk_size: int = DEFAULT_CHUNK_SIZE) -> tuple[list[str], list[str]]:

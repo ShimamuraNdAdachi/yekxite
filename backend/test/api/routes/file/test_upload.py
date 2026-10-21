@@ -175,7 +175,7 @@ class TestInstantUpload:
             self, test_client, db_session, monkeypatch
     ):
         """秒传总开关关闭时，即使哈希与大小均命中也不返回挑战。"""
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", False)
         monkeypatch.setattr(StorageService, "create_upload_signature", _fake_signature)
         monkeypatch.setattr(
             StorageService,
@@ -226,7 +226,7 @@ class TestInstantUpload:
         challenge = reg_res.json()["data"]["challenge"]
         proof_hash = _compute_proof_hash(challenge["challenge_token"], challenge["length"])
 
-        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(Config.upload, "instant_upload_enabled", False)
         res = test_client.post(
             f"{UPLOAD_BASE}/{FILE_UPLOAD_PROOF_URL}",
             headers=_auth(token),
