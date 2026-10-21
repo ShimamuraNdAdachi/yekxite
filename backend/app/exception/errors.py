@@ -248,6 +248,21 @@ class FileStorageException(InternalException):
         super().__init__(code=code, message=message, detail=detail)
 
 
+class StorageAccessDeniedException(BusinessException):
+    """对象存储拒绝访问：通常是后端凭据/RAM 角色缺少对应 Action 的权限（服务端配置问题）"""
+
+    def __init__(
+            self,
+            *,
+            operation: str,
+            detail: Any = None,
+            code: int = status.HTTP_503_SERVICE_UNAVAILABLE,
+            message: str = STORAGE_ACCESS_DENIED_EXCEPTION_MESSAGE
+    ):
+        super().__init__(code=code, message=message, detail=detail)
+        self.operation = operation
+
+
 class FileSizeInvalidException(FileUploadException):
     def __init__(
             self,

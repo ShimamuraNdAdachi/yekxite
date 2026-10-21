@@ -14,6 +14,7 @@ import pytest
 from fastapi import status
 from sqlmodel import select
 
+from app.constant.message.exceptions import STORAGE_ACCESS_DENIED_EXCEPTION_MESSAGE
 from app.constant.url import (
     API_URL,
     V1_URL,
@@ -39,6 +40,7 @@ from app.entity.persistent.upload_task import UploadTask
 from app.enum.drive_file_share_role import DriveFileShareRole
 from app.enum.storage_type import StorageType
 from app.enum.upload_task_status import UploadTaskStatus
+from app.exception.errors import StorageAccessDeniedException
 from app.scheduled_task.tasks import clean_up_stale_multipart_uploads_tasks
 from app.schema.response.download_url import DownloadURL
 from app.schema.response.multipart_upload import PartUrl
@@ -442,6 +444,26 @@ class TestCompleteMultipartUpload:
         _, token_b = register_and_login(test_client)
         res = test_client.post(COMPLETE_URL, headers=_auth(token_b), json={"upload_id": data["upload_id"]})
         assert res.status_code == status.HTTP_403_FORBIDDEN, res.json()
+
+    def test_oss_access_denied_returns_clear_business_error(self, test_client, monkeypatch, oss):
+        """OSS 403 必须转成明确的业务异常（503），而不是未处理的 500。"""
+        _, token = register_and_login(test_client)
+        data = _create_task_ok(test_client, token, file_size=1024)
+
+        def _denied(object_key, upload_id):
+            raise StorageAccessDeniedException(
+                operation="ListParts",
+                detail="OSS ListParts returned 403 AccessDenied (request_id=req-1)",
+            )
+
+        monkeypatch.setattr(StorageService, "list_parts", _denied)
+
+        res = test_client.post(COMPLETE_URL, headers=_auth(token), json={"upload_id": data["upload_id"]})
+        assert res.status_code == status.HTTP_503_SERVICE_UNAVAILABLE, res.json()
+        body = res.json()
+        assert body["success"] is False
+        assert body["message"] == STORAGE_ACCESS_DENIED_EXCEPTION_MESSAGE
+        assert "ListParts" in body["detail"]
 
     def test_plaintext_task_not_completable(self, test_client, db_session, monkeypatch, oss):
         """明文任务没有 multipart 上下文，不能走 complete 接口落地。"""

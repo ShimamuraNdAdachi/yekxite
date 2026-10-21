@@ -1,14 +1,19 @@
 import base64
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 
 from alibabacloud_tea_openapi.models import Config as TeaConfig
 from alibabacloud_sts20150401.client import Client as Sts20150401Client
 from alibabacloud_sts20150401 import models as sts_20150401_models
 import alibabacloud_oss_v2 as oss
+from alibabacloud_oss_v2 import exceptions as oss_exceptions
+from fastapi import status
 
 from app.core.config import Config
 from app.enum.storage_type import StorageType
+from app.exception.errors import StorageAccessDeniedException
 from app.utils.storage.oss.oss_sign import encode_oss_callback, hmacsha256
 from app.constant.value.oss import X_OSS_SIGNATURE_VERSION
 from app.constant.url import OSS_URL, CALLBACK_URL, API_URL, V1_URL, OSS_REQUEST_VERSION
@@ -30,6 +35,37 @@ expiry = Config.oss.signature_expiry
 
 oss_endpoint = f"{OSS_URL}-{region}.{endpoint}"
 host = f"https://{bucket}.{oss_endpoint}"
+
+
+@contextmanager
+def _translate_oss_errors(operation: str) -> Generator[None]:
+    """把 OSS 的 403 AccessDenied 转成明确的业务异常。
+
+    OSS 403 通常不是用户越权，而是后端 RAM 角色缺少对应 Action 的权限。
+    直接抛原始 OperationError 只会得到一个没有上下文的 500；这里统一记录
+    operation / request_id，并以 StorageAccessDeniedException 返回。
+    """
+    try:
+        yield
+    except oss_exceptions.OperationError as exc:
+        service_error = exc.unwrap()
+        if (
+                isinstance(service_error, oss_exceptions.ServiceError)
+                and service_error.status_code == status.HTTP_403_FORBIDDEN
+        ):
+            app_logger.error(
+                f"OSS access denied: operation={operation}, code={service_error.code}, "
+                f"request_id={service_error.request_id}, message={service_error.message}"
+            )
+            raise StorageAccessDeniedException(
+                operation=operation,
+                detail=(
+                    f"OSS {operation} returned 403 {service_error.code} "
+                    f"(request_id={service_error.request_id}); "
+                    "check the OSS credentials and RAM policy granted to the backend role"
+                ),
+            ) from exc
+        raise
 
 
 class OssService(DirectUploadBackend):
@@ -171,10 +207,11 @@ class OssService(DirectUploadBackend):
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 
-        result = client.delete_object(oss.DeleteObjectRequest(
-            bucket=bucket,
-            key=object_key,
-        ))
+        with _translate_oss_errors("DeleteObject"):
+            result = client.delete_object(oss.DeleteObjectRequest(
+                bucket=bucket,
+                key=object_key,
+            ))
 
         if result.status_code != 204:
             raise RuntimeError(f"delete oss object failed, status code: {result.status_code}")
@@ -197,10 +234,11 @@ class OssService(DirectUploadBackend):
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 
-        return client.is_object_exist(
-            bucket=bucket,
-            key=object_key
-        )
+        with _translate_oss_errors("GetObjectMeta"):
+            return client.is_object_exist(
+                bucket=bucket,
+                key=object_key
+            )
 
     def read_object_range(
             self,
@@ -213,11 +251,12 @@ class OssService(DirectUploadBackend):
         client = self.get_oss_client_by_sts_credentials(token_data)
 
         target_bucket = source or bucket
-        result = client.get_object(oss.GetObjectRequest(
-            bucket=target_bucket,
-            key=object_key,
-            range_header=f"bytes={offset}-{offset + length - 1}",
-        ))
+        with _translate_oss_errors("GetObject"):
+            result = client.get_object(oss.GetObjectRequest(
+                bucket=target_bucket,
+                key=object_key,
+                range_header=f"bytes={offset}-{offset + length - 1}",
+            ))
         return result.body.read()
 
     # ------------------------------------------------------------------
@@ -228,10 +267,11 @@ class OssService(DirectUploadBackend):
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 
-        result = client.initiate_multipart_upload(oss.InitiateMultipartUploadRequest(
-            bucket=bucket,
-            key=object_key,
-        ))
+        with _translate_oss_errors("InitiateMultipartUpload"):
+            result = client.initiate_multipart_upload(oss.InitiateMultipartUploadRequest(
+                bucket=bucket,
+                key=object_key,
+            ))
         app_logger.info(f"initiated OSS multipart upload: key={object_key}, upload_id={result.upload_id}")
         return result.upload_id
 
@@ -273,19 +313,20 @@ class OssService(DirectUploadBackend):
 
         parts: list[tuple[int, str, int]] = []
         marker: int | None = None
-        while True:
-            result = client.list_parts(oss.ListPartsRequest(
-                bucket=bucket,
-                key=object_key,
-                upload_id=upload_id,
-                max_parts=1000,
-                part_number_marker=marker,
-            ))
-            for part in result.parts or []:
-                parts.append((part.part_number, part.etag, part.size))
-            if not result.is_truncated:
-                break
-            marker = result.next_part_number_marker
+        with _translate_oss_errors("ListParts"):
+            while True:
+                result = client.list_parts(oss.ListPartsRequest(
+                    bucket=bucket,
+                    key=object_key,
+                    upload_id=upload_id,
+                    max_parts=1000,
+                    part_number_marker=marker,
+                ))
+                for part in result.parts or []:
+                    parts.append((part.part_number, part.etag, part.size))
+                if not result.is_truncated:
+                    break
+                marker = result.next_part_number_marker
 
         return parts
 
@@ -298,26 +339,28 @@ class OssService(DirectUploadBackend):
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 
-        client.complete_multipart_upload(oss.CompleteMultipartUploadRequest(
-            bucket=bucket,
-            key=object_key,
-            upload_id=upload_id,
-            complete_multipart_upload=oss.CompleteMultipartUpload(
-                parts=[
-                    oss.UploadPart(part_number=part_number, etag=etag)
-                    for part_number, etag in parts
-                ]
-            ),
-        ))
+        with _translate_oss_errors("CompleteMultipartUpload"):
+            client.complete_multipart_upload(oss.CompleteMultipartUploadRequest(
+                bucket=bucket,
+                key=object_key,
+                upload_id=upload_id,
+                complete_multipart_upload=oss.CompleteMultipartUpload(
+                    parts=[
+                        oss.UploadPart(part_number=part_number, etag=etag)
+                        for part_number, etag in parts
+                    ]
+                ),
+            ))
         app_logger.info(f"completed OSS multipart upload: key={object_key}, upload_id={upload_id}")
 
     def abort_multipart_upload(self, object_key: str, upload_id: str) -> None:
         token_data = self._sdk_get_sts_credentials()
         client = self.get_oss_client_by_sts_credentials(token_data)
 
-        client.abort_multipart_upload(oss.AbortMultipartUploadRequest(
-            bucket=bucket,
-            key=object_key,
-            upload_id=upload_id,
-        ))
+        with _translate_oss_errors("AbortMultipartUpload"):
+            client.abort_multipart_upload(oss.AbortMultipartUploadRequest(
+                bucket=bucket,
+                key=object_key,
+                upload_id=upload_id,
+            ))
         app_logger.info(f"aborted OSS multipart upload: key={object_key}, upload_id={upload_id}")
