@@ -2,6 +2,7 @@ import os
 import re
 
 from pathlib import Path
+from uuid import uuid4
 from faker import Faker
 
 from app.core.config import Config
@@ -49,13 +50,19 @@ def create_dummy_file(dir_path: Path, filename: str, size_in_bytes: int) -> Path
 
 
 def generate_real_username():
-    """生成符合规则的真实感用户名"""
+    """生成符合规则的真实感用户名，保证不与同一次运行中已注册的用户重名。
+
+    Faker 的 en_US user_name 有效组合很少（实测约 2 万次抽样就会出现 10% 重复），
+    而一次完整测试会注册 150+ 个用户；纯随机名有可观概率撞上同一测试库中先前
+    注册的用户，注册接口于是返回 "user already exists"。追加随机后缀消除撞名。
+    """
     while True:
         # 生成用户名
         username = fake.user_name()
         # 校验是否符合规则
         if re.match(USERNAME_PATTERN, username):
-            return username
+            # 用户名上限 15 字符：保留前 9 位 + 6 位十六进制后缀
+            return f"{username[:9]}{uuid4().hex[:6]}"
 
 
 def register_and_login(client, user_name=None, password="TestPassword", email=None, nick_name=None):
