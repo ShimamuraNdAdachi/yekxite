@@ -3,9 +3,10 @@
 ## 流程
 
 1. GET `/upload/config` → 获取 chunk_size / max_file_size 等配置
-2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + 场景专属 context，云盘为 parent_folder_id）：
+2. POST `/upload/task` → 注册上传任务（file_hash + file_size + file_name + file_info + 场景专属 context，云盘为 parent_folder_id）。秒传总开关开启时：
    - 未命中已有内容 → 返回 `upload_id` + OSS 直传签名（`signature`）
    - 命中已有内容（哈希 + size 均匹配）→ 返回持有证明挑战（`challenge`）
+   - 总开关关闭时完全不查重：始终返回 `upload_id` + `signature`（客户端可传空 `file_hash`）
 3. 命中挑战时（秒传）：客户端读本地文件 `[offset, offset+length)` 区间，计算 `sha256(challenge_token || 区间字节)`，POST `/upload/proof` 提交；校验通过后复用已有 OSS 对象完成绑定（跳过上传）
 4. 未命中时：客户端凭签名直传 OSS（文件字节不经过后端）
 5. OSS 回调 POST `/callback` → 校验后落地 FileEntity，再按场景处理器落地（云盘：DriveFile + DriveFileShare owner）
@@ -13,6 +14,7 @@
 ## 关键约定
 
 - 秒传去重基于文件级 `file_hash`（前端 `spark-md5` 计算，后端仅用于去重与存储，不重新计算内容哈希）
+- **秒传总开关**：`Config.local_storage.upload.instant_upload_enabled`（默认开启）。关闭后所有上传（含加密文件）都不参与秒传，`/upload/proof` 也会拒绝历史挑战；其优先级高于 `Config.encryption.dedup_enabled_for_encrypted`（后者为预留开关，见下文）。前端从 `/upload/config` 的 `instant_upload_enabled` 获知状态，关闭时跳过 MD5 计算并传空 `file_hash`，后端落库时归一为 NULL；空哈希永不参与去重查询
 - **秒传命中不再直接绑定**：服务端签发「持有证明」挑战，从 OSS 随机抽样一个字节区间预计算 `sha256(challenge_token || 区间字节)`，客户端必须证明自己真正持有该内容才能复用已有对象，防止仅凭哈希越权读取他人文件（IDOR）
 - 抽样块大小 / 挑战过期 / 限流参数见 `Config.local_storage.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
@@ -38,7 +40,7 @@
 ### 加密上传关键约定
 
 - **非零知识**：DEK 由服务端生成并用 `E2EE_MASTER_KEY` 包裹存储，后端可解密；TLS 终结层可见 DEK；有读权限（owner/editor/viewer）即等于有解密能力。`file_encryption.wrapping_scheme` / `key_version` 是升级到真正端到端加密的接缝
-- 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，由 `Config.encryption.dedup_enabled_for_encrypted` 开关控制；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
+- 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，`Config.encryption.dedup_enabled_for_encrypted` 为预留开关，且**从属于秒传总开关** `Config.local_storage.upload.instant_upload_enabled`（总开关关闭时一律禁用）。加密文件不存明文 hash，命中只可能是明文对象，复用会造成静默加密降级，因此即使预留开关开启，服务端也回退为正常加密上传；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
 - OSS 表单回调只对 PostObject 触发，**不适用于** `CompleteMultipartUpload`；加密任务由客户端凭 Bearer + 任务归属调 `/upload/multipart/complete` 落地，`handle_callback` 对带 `encryption` 上下文的任务直接返回
 - 只新增 `file_encryption` 一张表（`create_all` 可在已有库建缺失的新表，但不会 ALTER 旧表）；加密/分片参数全部塞进已有 `UploadTask.context` JSON 列，因此本次无需迁移
 - **OSS CORS 是硬前提**：bucket 必须允许 Web 源、方法 `PUT/GET/HEAD`（`PUT` 用于分片上传，`GET` + `Range` 用于下载解密）。分片 ETag 由服务端经 `ListParts` 获取，客户端不读取响应头，因此无需暴露 `ETag`

@@ -246,7 +246,7 @@
 - **接口**: `GET /api/v1/drive/file/upload/config`
 - **描述**: 获取文件上传配置信息（`allowed_types` / `disallowed_types` 目前为占位值，后端未强制校验）
 - **响应**:
-  - 成功: `200 OK` - 返回最大文件大小、分片大小、允许的文件类型等配置，以及加密上传能力（`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`）
+  - 成功: `200 OK` - 返回最大文件大小、分片大小、允许的文件类型等配置，秒传总开关（`instant_upload_enabled`，false 时客户端跳过 MD5 计算），以及加密上传能力（`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`）
 
 ### 2. 创建上传任务
 - **接口**: `POST /api/v1/drive/file/upload/task`
@@ -282,13 +282,14 @@
   ```
 - **响应**:
   - 成功: `200 OK` - `data` 为 `{ "instant": true }`
+  - 失败: `400 Bad Request` - 秒传总开关已关闭（`instant_upload_enabled=false`）
   - 失败: `403 Forbidden` - 持有证明校验失败
 
 ### 4. 创建加密分片上传任务
 - **接口**: `POST /api/v1/drive/file/upload/multipart/task`
 - **描述**: 创建客户端加密（分块 AES-GCM + OSS Multipart）上传任务，返回 DEK / nonce / 分块参数与**首批**分片预签名地址
 - **认证**: 需要 Bearer Token
-- **请求参数**: 同「创建上传任务」（`file_hash` 对加密内容仅作审计，不参与去重）
+- **请求参数**: 同「创建上传任务」（`file_hash` 对加密内容仅作审计，不参与去重；即使预留开关 `dedup_enabled_for_encrypted` 开启也会回退为正常加密上传）
 - **响应**:
   - 成功: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
   - 失败: `400 Bad Request` - 文件名非法 / 大小非法 / 服务端未开启加密上传（`Config.encryption.enabled=false`）
@@ -446,4 +447,4 @@ Authorization: Bearer {access_token}
 - 加密上传（第 4–7 步）按分块 AES-GCM 加密后 `PUT` 密文分片（OSS Multipart Upload），分块大小为 `Config.local_storage.chunk.default_chunk_size`（5 MiB）
 - 允许的文件类型：video/mp4, application/zip（该列表目前仅为约定值，后端未强制校验）
 - 单文件最大 50GB、分片大小等参数通过上传配置接口获取（`max_chunks` 为历史遗留字段，当前无实际作用）
-- 秒传去重：上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象
+- 秒传去重：`local_storage.upload.instant_upload_enabled`（默认开启）开启时，上传前先按 `file_hash` 查重，命中后需通过持有证明校验才会复用已有 OSS 对象；总开关关闭时不查重、不签发挑战，所有上传均为普通上传，`/upload/proof` 返回 400

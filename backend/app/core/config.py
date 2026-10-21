@@ -22,6 +22,9 @@ class AuthConfig(BaseModel):
 
 
 class UploadConfig(BaseModel):
+    # 秒传总开关：关闭后所有上传（含加密文件）都不参与去重，
+    # 优先级高于 encryption.dedup_enabled_for_encrypted
+    instant_upload_enabled: bool = True
     default_file_upload_session_expiry: int
     user_max_upload_sessions: int
     # 秒传持有证明：抽样读取的块大小、挑战过期时间
@@ -62,7 +65,9 @@ class EncryptionConfig(BaseModel):
     default_chunk_size: int
     default_part_url_batch_size: int
     max_part_url_batch_size: int
-    # 加密文件默认禁用秒传去重；此开关仅作为后续可选项，默认关闭
+    # 加密文件去重的预留开关，默认关闭。当前即使开启也不生效：加密文件不存明文
+    # hash，命中只可能是明文对象，复用会造成静默加密降级，服务端会回退为正常加密上传。
+    # 总开关 local_storage.upload.instant_upload_enabled 关闭时更是一律禁用。
     dedup_enabled_for_encrypted: bool = False
 
     @model_validator(mode="after")
@@ -179,6 +184,21 @@ class Configuration(BaseSettings):
                 f"encryption.default_chunk_size ({encrypted_chunk_size})"
             )
         return self
+
+    def is_instant_upload_enabled(self, *, encrypted: bool = False) -> bool:
+        """返回配置层面的秒传去重策略。
+
+        优先级：``local_storage.upload.instant_upload_enabled``（总开关）
+        > ``encryption.dedup_enabled_for_encrypted``（仅加密上传）。
+
+        总开关关闭时，无论加密去重开关如何配置都不参与秒传；总开关开启时，
+        明文上传参与去重，加密上传再由 ``dedup_enabled_for_encrypted`` 决定。
+        注意：加密上传即使此处返回 True，服务层也会因「复用明文对象会造成静默
+        加密降级」而回退为正常加密上传（见 FileUploadService.register_upload_task）。
+        """
+        if not self.local_storage.upload.instant_upload_enabled:
+            return False
+        return (not encrypted) or self.encryption.dedup_enabled_for_encrypted
 
     # 非敏感配置,读取自yml文件
     # DEFAULT_ACCESS_TOKEN_EXPIRY: int = 3600  # seconds

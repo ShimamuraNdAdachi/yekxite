@@ -22,6 +22,7 @@ from app.constant.url import (
     FILE_UPLOAD_MULTIPART_ABORT_URL,
 )
 from app.core.config import Config
+from app.exception.errors import FileUploadException
 from app.schema.request.drive_file_upload_request import DriveFileUploadRequest
 from app.schema.request.multipart_abort_request import MultipartAbortRequest
 from app.schema.request.multipart_complete_request import MultipartCompleteRequest
@@ -48,6 +49,8 @@ def get_file_upload_config():
             "max_chunks": DEFAULT_MAX_CHUNKS,
             "allowed_types": ["video/mp4", "application/zip"],
             "disallowed_types": [],
+            # 秒传总开关：前端据此决定是否计算文件 MD5（关闭时无需内容寻址）
+            "instant_upload_enabled": Config.local_storage.upload.instant_upload_enabled,
             # 客户端加密上传能力（前端据此显示加密开关）
             "encryption_enabled": Config.encryption.enabled,
             "encryption_algorithm": Config.encryption.algorithm,
@@ -106,7 +109,7 @@ def create_multipart_upload_task(
         request_data: DriveFileUploadRequest,
 ):
     """创建加密分片上传任务，返回加密参数与首批分片上传地址。"""
-    task, signature, _ = DriveFileUploadService(session).register_upload_task(
+    task, signature, challenge = DriveFileUploadService(session).register_upload_task(
         user_id=current_user.id,
         file_hash=request_data.file_hash,
         file_size=request_data.file_size,
@@ -115,6 +118,12 @@ def create_multipart_upload_task(
         parent_folder_id=request_data.parent_folder_id,
         encrypted=True,
     )
+
+    if challenge is not None:
+        # 服务层已对加密上传禁用去重；走到这里说明闸门被改坏。宁可显式报错，
+        # 也不能让加密上传复用明文对象（静默加密降级）。
+        raise FileUploadException(detail="instant upload is not supported for encrypted uploads")
+
     return ResultResponse.ok(
         message=CREATE_MULTIPART_UPLOAD_TASK_SUCCESS,
         data={"upload_id": task.id, "signature": signature},

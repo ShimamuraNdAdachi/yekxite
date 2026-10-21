@@ -3,9 +3,10 @@
 ## Flow
 
 1. GET `/upload/config` → get chunk_size / max_file_size and other configuration
-2. POST `/upload/task` → register an upload task (file_hash + file_size + file_name + file_info + scene-specific context, which is parent_folder_id for the drive):
+2. POST `/upload/task` → register an upload task (file_hash + file_size + file_name + file_info + scene-specific context, which is parent_folder_id for the drive). With the instant-upload master switch on:
    - No matching content → returns `upload_id` + OSS direct-upload signature (`signature`)
    - Matching content (hash AND size match) → returns a possession-proof challenge (`challenge`)
+   - With the master switch off, no lookup happens at all: always returns `upload_id` + `signature` (the client may send an empty `file_hash`)
 3. On a challenge (instant upload): the client reads the local file range `[offset, offset+length)`, computes `sha256(challenge_token || range bytes)`, and POSTs it to `/upload/proof`; on success, the existing OSS object is reused and bound (upload is skipped)
 4. Otherwise: the client uploads directly to OSS with the signature (file bytes never pass through the backend)
 5. OSS callback POST `/callback` → after validation, persists FileEntity, then finalizes via the scene handler (for the drive: DriveFile + DriveFileShare owner)
@@ -13,6 +14,7 @@
 ## Key Conventions
 
 - Instant-upload deduplication is based on the file-level `file_hash` (computed by `spark-md5` on the frontend; the backend only uses it for dedup and storage, and does not recompute the content hash)
+- **Instant-upload master switch**: `Config.local_storage.upload.instant_upload_enabled` (enabled by default). When off, no upload — encrypted ones included — participates in dedup, and `/upload/proof` rejects outstanding challenges; it takes precedence over `Config.encryption.dedup_enabled_for_encrypted` (a reserved switch, see below). The frontend reads `instant_upload_enabled` from `/upload/config`, skips MD5 hashing when off, and sends an empty `file_hash`, which the backend normalizes to NULL on persist; an empty hash is never used as a dedup lookup key
 - **Instant-upload hits no longer bind directly**: the backend issues a possession-proof challenge by sampling a random byte range from OSS and precomputing `sha256(challenge_token || range bytes)`. The client must prove it actually holds the content before reusing the object, preventing hash-only cross-user IDOR reads
 - Sampling block size / challenge expiry / rate-limit parameters live under `Config.local_storage.upload.instant_upload_proof_*`; the challenge store and rate limiter are process-in-memory
 - File bytes never pass through the backend; the client uploads directly to OSS, and the backend only issues upload signatures via STS temporary credentials
@@ -38,7 +40,7 @@ Download: for encrypted files, `GET /drive/file/download-url` also returns `encr
 ### Encrypted-upload conventions
 
 - **Not zero-knowledge**: the DEK is generated server-side and stored wrapped with `E2EE_MASTER_KEY`, so the backend can decrypt; the TLS terminator sees the DEK; read access (owner/editor/viewer) equals decryption capability. `file_encryption.wrapping_scheme` / `key_version` are the seam for upgrading to true end-to-end encryption
-- Encrypted tasks **skip instant-upload dedup** (the `file_hash` semantics conflict with encrypted content, and the server-side possession proof needs plaintext ranges): the dedup code is kept and gated by `Config.encryption.dedup_enabled_for_encrypted`; on finalize, `FileEntity.hash` is set to NULL so dedup structurally cannot match
+- Encrypted tasks **skip instant-upload dedup** (the `file_hash` semantics conflict with encrypted content, and the server-side possession proof needs plaintext ranges): the dedup code is kept and `Config.encryption.dedup_enabled_for_encrypted` is a reserved switch **subordinate to the instant-upload master switch** `Config.local_storage.upload.instant_upload_enabled` (disabled entirely while the master switch is off). Encrypted files store no plaintext hash, so any hit can only be a plaintext object; reusing it would silently downgrade encryption, so even with the reserved switch on the server falls back to a normal encrypted upload. On finalize, `FileEntity.hash` is set to NULL so dedup structurally cannot match
 - The OSS form callback only fires for PostObject and **does not apply** to `CompleteMultipartUpload`; encrypted tasks are finalized by an authenticated client call to `/upload/multipart/complete` (task ownership checked), and `handle_callback` returns early for any task whose context carries `encryption`
 - Only one new table is added (`file_encryption`) — `create_all` creates missing tables on an existing database but never ALTERs; all encryption/multipart params live in the existing `UploadTask.context` JSON column, so no migration is needed
 - **OSS CORS is a hard prerequisite**: the bucket must allow the web origin and methods `PUT/GET/HEAD` (`PUT` for part upload, `GET` + `Range` for decrypt-on-download). Part ETags are read server-side via `ListParts`, and the client does not read response headers, so `ETag` need not be exposed

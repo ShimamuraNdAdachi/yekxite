@@ -1,7 +1,7 @@
 /**
  * hooks/useFileUpload.ts — 云盘文件上传流程
  *
- * 明文流程：上传前预校验 → 计算文件 MD5 → 创建上传任务
+ * 明文流程：上传前预校验 → 计算文件 MD5（秒传总开关开启时）→ 创建上传任务
  *      → 命中秒传则提交持有证明，否则凭签名直传 OSS → 回调刷新目录
  *
  * 加密流程（encrypted=true）：跳过 MD5 与秒传，创建分片上传任务
@@ -111,7 +111,8 @@ export function useFileUpload({ parentFolderId, encrypted = false, onUploaded }:
 
       try {
         // 1. 预校验（大小上限 / 黑名单类型）
-        const validationError = validateUploadFile(file, await loadUploadConfig())
+        const config = await loadUploadConfig()
+        const validationError = validateUploadFile(file, config)
         if (validationError) {
           setError(validationError)
           return
@@ -123,8 +124,11 @@ export function useFileUpload({ parentFolderId, encrypted = false, onUploaded }:
           return
         }
 
-        // 3. 计算文件级 MD5（后端用于秒传去重与存储）
-        const fileHash = await computeFileMd5(file)
+        // 3. 计算文件级 MD5（后端用于秒传去重与存储）。
+        //    总开关关闭时跳过：服务端不会去重，空 hash 落库时会被归一为 NULL。
+        //    配置获取失败（null）时按开启处理，保持旧行为。
+        const instantUploadEnabled = config?.instant_upload_enabled !== false
+        const fileHash = instantUploadEnabled ? await computeFileMd5(file) : ''
 
         // 4. 注册上传任务：命中已有内容时返回持有证明挑战，否则返回直传签名
         const taskRes = await fileApi.createUploadTask({

@@ -55,6 +55,30 @@ class TestEncryptionConfigValidation:
         assert "max_part_url_batch_size" in str(exc.value)
 
 
+class TestInstantUploadPolicy:
+    """秒传总开关优先于加密去重开关。"""
+
+    def test_master_switch_off_disables_everything(self, monkeypatch):
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(Config.encryption, "dedup_enabled_for_encrypted", True)
+
+        assert Config.is_instant_upload_enabled(encrypted=False) is False
+        assert Config.is_instant_upload_enabled(encrypted=True) is False
+
+    def test_master_switch_on_enables_plaintext(self, monkeypatch):
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", True)
+
+        assert Config.is_instant_upload_enabled(encrypted=False) is True
+
+    def test_encrypted_requires_both_switches(self, monkeypatch):
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", True)
+        monkeypatch.setattr(Config.encryption, "dedup_enabled_for_encrypted", False)
+        assert Config.is_instant_upload_enabled(encrypted=True) is False
+
+        monkeypatch.setattr(Config.encryption, "dedup_enabled_for_encrypted", True)
+        assert Config.is_instant_upload_enabled(encrypted=True) is True
+
+
 class TestLoadedConfigConsistency:
     """真实配置文件（config.yml）必须自洽。"""
 

@@ -267,7 +267,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `GET /api/v1/drive/file/upload/config`
 - **Description**: Get file upload configuration
 - **Response**:
-  - Success: `200 OK` - returns chunk size, max file size, allowed file types, etc., plus encrypted-upload capabilities (`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`)
+  - Success: `200 OK` - returns chunk size, max file size, allowed file types, etc., the instant-upload master switch (`instant_upload_enabled`; when false the client skips MD5 hashing), plus encrypted-upload capabilities (`encryption_enabled` / `encryption_algorithm` / `min_part_size` / `part_url_batch_size`)
 
 ### 2. Create Upload Task
 
@@ -305,6 +305,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   ```
 - **Response**:
   - Success: `200 OK` - `data` is `{ "instant": true }`
+  - Failure: `400 Bad Request` - the instant-upload master switch is off (`instant_upload_enabled=false`)
   - Failure: `403 Forbidden` - possession proof verification failed
 
 ### 4. Create Encrypted Multipart Upload Task
@@ -312,7 +313,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `POST /api/v1/drive/file/upload/multipart/task`
 - **Description**: Create a client-side-encrypted (chunked AES-GCM + OSS Multipart) upload task; returns the DEK / nonce / chunk params and the **first batch** of presigned part URLs
 - **Auth**: Requires Bearer Token
-- **Request Body**: same as "Create Upload Task" (`file_hash` is audit-only for encrypted content and never used for dedup)
+- **Request Body**: same as "Create Upload Task" (`file_hash` is audit-only for encrypted content and never used for dedup; even the reserved `dedup_enabled_for_encrypted` switch falls back to a normal encrypted upload)
 - **Response**:
   - Success: `200 OK` - `data` is `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
   - Failure: `400 Bad Request` - invalid file name / invalid size / encrypted upload disabled server-side (`Config.encryption.enabled=false`)
@@ -480,4 +481,4 @@ Authorization: Bearer {access_token}
 - For encrypted uploads (steps 4–7) the client encrypts per chunk (AES-GCM) and PUTs each ciphertext part via OSS Multipart Upload; chunk size is `Config.local_storage.chunk.default_chunk_size` (5 MiB)
 - Allowed file types: `video/mp4`, `application/zip` (advisory only; not enforced by the backend)
 - Max file size (50GB) and chunk size come from the config endpoint (`max_chunks` is a legacy field with no effect)
-- Instant upload (dedup): the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused
+- Instant upload (dedup): while `local_storage.upload.instant_upload_enabled` is on (default), the backend looks up `file_hash` first; a hit still requires passing the possession-proof check before the existing OSS object is reused. When the master switch is off, no lookup or challenge occurs — every upload is a normal upload and `/upload/proof` returns 400

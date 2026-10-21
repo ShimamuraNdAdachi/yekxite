@@ -17,6 +17,7 @@ local_storage:
   file_local_storage_dir: ./files
 
   upload:
+    instant_upload_enabled: true               # 秒传总开关：false 时所有文件（含加密）都不参与秒传，优先级高于 encryption.dedup_enabled_for_encrypted
     default_file_upload_session_expiry: 7200   # seconds
     user_max_upload_sessions: 100
     instant_upload_proof_block_size: 1048576   # 秒传持有证明抽样块大小（1MB）
@@ -44,7 +45,7 @@ encryption:
   default_chunk_size: 5242880        # 必须与 local_storage.chunk.default_chunk_size 一致，且 >= min_part_size
   default_part_url_batch_size: 20    # 建任务时返回的首批分片 URL 数量
   max_part_url_batch_size: 100       # 单次请求可申请的分片 URL 上限
-  dedup_enabled_for_encrypted: false # 加密文件是否参与秒传去重（默认关闭）
+  dedup_enabled_for_encrypted: false # 加密文件去重的预留开关（当前不生效：命中明文对象会静默加密降级，服务端回退为正常加密上传）；总开关关闭时一律禁用
 
 
 oss:

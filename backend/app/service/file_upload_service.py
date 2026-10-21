@@ -98,9 +98,19 @@ class FileUploadService(GenericService[UploadTask]):
         get_scene_handler(scene).authorize_upload(session=self.session, user_id=user_id, context=context)
 
         # 秒传去重：内容已存在时不再直接绑定，而是签发「持有证明」挑战，通过后才复用 OSS 对象。
-        # 加密文件默认跳过去重：明文内容的 file_hash 与加密语义冲突（会泄露内容相等性），
-        # 且服务端持有证明需要读取明文区间。此处代码保留不删，由配置开关决定是否对加密文件启用。
-        if (not encrypted) or Config.encryption.dedup_enabled_for_encrypted:
+        # 优先级：总开关 instant_upload_enabled 关闭时一律跳过去重；开启时明文上传参与去重，
+        # 加密上传再由 dedup_enabled_for_encrypted 决定。
+        dedup_enabled = Config.is_instant_upload_enabled(encrypted=encrypted)
+        if dedup_enabled and encrypted:
+            # 加密文件不存明文 hash，能命中的只可能是明文对象；直接复用会让请求加密的
+            # 客户端拿到明文（静默加密降级）。预留开关开启时也回退为正常加密上传。
+            security_logger.warning(
+                f"encrypted instant upload is not supported; falling back to encrypted upload: "
+                f"user_id={user_id}, file_hash={file_hash}"
+            )
+            dedup_enabled = False
+
+        if dedup_enabled:
             challenge = self._issue_challenge_or_none(
                 user_id=user_id,
                 file_hash=file_hash,
@@ -158,8 +168,12 @@ class FileUploadService(GenericService[UploadTask]):
     ) -> PossessionChallenge | None:
         """秒传去重命中则返回持有证明挑战；未命中返回 None（调用方回退普通上传）。
 
-        加密上传启用去重时同样走此逻辑（此时哈希语义由调用方负责保证一致）。
+        空哈希不做内容寻址：加密上传会显式传空串，历史数据也可能存在 ``hash=''``，
+        若放行会让空串成为可命中的“公共哈希”。
         """
+        if not file_hash:
+            return None
+
         exists_file = FileService(self.session).get_file_by_hash(file_hash)
         if exists_file is not None:
             # 严格 size 匹配：哈希与大小必须同时命中才走秒传，否则视为探测，回退普通上传（不回显是否存在）
@@ -353,6 +367,13 @@ class FileUploadService(GenericService[UploadTask]):
             proof_hash: str,
     ) -> FileEntity:
         """校验秒传持有证明，通过后复用已有 OSS 对象完成绑定。"""
+        # 防御性校验：总开关关闭后，即使存在历史挑战也不得再完成秒传绑定
+        if not Config.local_storage.upload.instant_upload_enabled:
+            security_logger.warning(
+                f"instant upload proof rejected (disabled by config): user_id={user_id}"
+            )
+            raise FileUploadException(detail="instant upload is disabled by configuration")
+
         proof = possession_proof_repository.get(challenge_token)
         if proof is None or proof.is_expired() or proof.user_id != user_id:
             security_logger.warning(
@@ -562,7 +583,9 @@ class FileUploadService(GenericService[UploadTask]):
             size=task.file_size,
             uri=StorageService.build_uri(task.object_key),
             info=task.file_info,
-            file_hash=task.file_hash,
+            # 秒传总开关关闭时客户端不再计算哈希（传空串），落库归一为 NULL，
+            # 避免空字符串成为可命中的“哈希”
+            file_hash=task.file_hash or None,
         )
         get_scene_handler(task.scene).finalize(
             session=self.session,

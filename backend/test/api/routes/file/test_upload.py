@@ -1,6 +1,7 @@
 import hashlib
 from datetime import datetime, timezone, timedelta
 
+import pytest
 from fastapi import status
 
 from app.constant.url import (
@@ -13,6 +14,7 @@ from app.constant.url import (
     FILE_UPLOAD_CREATE_UPLOAD_TASK_URL,
     FILE_UPLOAD_PROOF_URL,
 )
+from app.core.config import Config
 from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.storage_service import StorageService
 from app.entity.persistent.file import FileEntity
@@ -54,6 +56,7 @@ class TestUploadConfig:
         assert data["chunk_size"] > 0
         assert data["max_file_size"] > 0
         assert data["max_chunks"] > 0
+        assert data["instant_upload_enabled"] is True
 
 
 class TestCreateUploadTask:
@@ -167,6 +170,95 @@ class TestInstantUpload:
         challenge = data["challenge"]
         assert challenge["algorithm"] == "sha256"
         assert challenge["length"] == 100
+
+    def test_global_switch_off_falls_back_to_normal_upload(
+            self, test_client, db_session, monkeypatch
+    ):
+        """秒传总开关关闭时，即使哈希与大小均命中也不返回挑战。"""
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        monkeypatch.setattr(StorageService, "create_upload_signature", _fake_signature)
+        monkeypatch.setattr(
+            StorageService,
+            "read_object_range_for_uri",
+            lambda *args: pytest.fail("dedup disabled: OSS range read must not happen"),
+        )
+        file_hash = "a" * 32
+        self._seed_existing_file(db_session, file_hash)
+
+        _, token = register_and_login(test_client)
+        res = test_client.post(
+            f"{UPLOAD_BASE}/{FILE_UPLOAD_CREATE_UPLOAD_TASK_URL}",
+            headers=_auth(token),
+            json={
+                "file_hash": file_hash,
+                "file_size": 100,
+                "file_name": "existing.txt",
+                "file_info": None,
+                "parent_folder_id": None,
+            },
+        )
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        data = res.json()["data"]
+        assert "challenge" not in data
+        assert "upload_id" in data
+        assert data["signature"]["object_key"]
+
+    def test_global_switch_off_rejects_proof(
+            self, test_client, db_session, monkeypatch
+    ):
+        """总开关关闭后，历史挑战也不得再完成秒传绑定。"""
+        monkeypatch.setattr(StorageService, "read_object_range_for_uri", _fake_range_bytes)
+        file_hash = "a" * 32
+        self._seed_existing_file(db_session, file_hash)
+
+        _, token = register_and_login(test_client)
+        reg_res = test_client.post(
+            f"{UPLOAD_BASE}/{FILE_UPLOAD_CREATE_UPLOAD_TASK_URL}",
+            headers=_auth(token),
+            json={
+                "file_hash": file_hash,
+                "file_size": 100,
+                "file_name": "existing.txt",
+                "file_info": None,
+                "parent_folder_id": None,
+            },
+        )
+        challenge = reg_res.json()["data"]["challenge"]
+        proof_hash = _compute_proof_hash(challenge["challenge_token"], challenge["length"])
+
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        res = test_client.post(
+            f"{UPLOAD_BASE}/{FILE_UPLOAD_PROOF_URL}",
+            headers=_auth(token),
+            json={"challenge_token": challenge["challenge_token"], "proof_hash": proof_hash},
+        )
+        assert res.status_code == status.HTTP_400_BAD_REQUEST, res.json()
+        assert res.json()["success"] is False
+
+    def test_empty_hash_never_hits_dedup(
+            self, test_client, db_session, monkeypatch
+    ):
+        """空哈希不做内容寻址：历史 hash='' 行不得成为“公共哈希”。"""
+        monkeypatch.setattr(StorageService, "create_upload_signature", _fake_signature)
+        self._seed_existing_file(db_session, "", size=100)
+
+        _, token = register_and_login(test_client)
+        res = test_client.post(
+            f"{UPLOAD_BASE}/{FILE_UPLOAD_CREATE_UPLOAD_TASK_URL}",
+            headers=_auth(token),
+            json={
+                "file_hash": "",
+                "file_size": 100,
+                "file_name": "legacy.txt",
+                "file_info": None,
+                "parent_folder_id": None,
+            },
+        )
+        assert res.status_code == status.HTTP_200_OK, res.json()
+        data = res.json()["data"]
+        assert "challenge" not in data
+        assert "upload_id" in data
+        assert data["signature"]["object_key"]
 
     def test_instant_upload_size_mismatch_falls_back_to_normal(
             self, test_client, db_session, monkeypatch

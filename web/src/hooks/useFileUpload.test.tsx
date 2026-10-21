@@ -157,6 +157,35 @@ describe('useFileUpload', () => {
     expect(upload).toHaveBeenCalledTimes(1)
   })
 
+  it('秒传总开关关闭时不计算 MD5，直接走普通上传', async () => {
+    uploadConfig.mockResolvedValue({ ...config, instant_upload_enabled: false })
+    createUploadTask.mockResolvedValue({
+      success: true,
+      data: {
+        upload_id: 1,
+        signature: {
+          upload_url: 'https://oss',
+          method: 'POST',
+          object_key: 'k',
+          expire_at: '2026-01-01T00:00:00Z',
+          strategy: 'form',
+          headers: {},
+          form_data: {},
+        },
+      },
+    })
+
+    await clickUpload()
+
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(1))
+    // 关闭秒传后计算 MD5 是纯浪费（大文件尤其明显），hash 传空由后端归一为 NULL
+    expect(md5).not.toHaveBeenCalled()
+    expect(createUploadTask).toHaveBeenCalledWith(
+      expect.objectContaining({ file_hash: '' }),
+    )
+    expect(upload).toHaveBeenCalledTimes(1)
+  })
+
   it('超出大小上限时在上传前拦截', async () => {
     uploadConfig.mockResolvedValue({ ...config, max_file_size: 2 })
 

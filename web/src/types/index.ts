@@ -140,6 +140,8 @@ export interface UploadConfig {
   max_chunks: number
   allowed_types: string[]
   disallowed_types: string[]
+  /** 秒传总开关；false 时前端跳过 MD5 计算，服务端也不会返回持有证明挑战 */
+  instant_upload_enabled?: boolean
   /** 服务端是否开启加密上传（关闭时不展示加密开关） */
   encryption_enabled?: boolean
   encryption_algorithm?: string

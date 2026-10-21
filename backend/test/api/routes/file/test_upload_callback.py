@@ -11,6 +11,7 @@ from fastapi import status
 from sqlmodel import select
 
 from app.constant.url import API_URL, V1_URL, CALLBACK_URL
+from app.core.config import Config
 from app.entity.persistent.drive_file import DriveFile
 from app.entity.persistent.drive_file_share import DriveFileShare
 from app.entity.persistent.file import FileEntity
@@ -126,6 +127,24 @@ class TestCallbackPersistsMetadata:
         db_session.expire_all()
         task = db_session.get(UploadTask, task_id)
         assert task.status == UploadTaskStatus.COMPLETED
+
+    def test_empty_hash_is_persisted_as_null(self, test_client, db_session, monkeypatch):
+        """总开关关闭时前端传空 file_hash：落库必须归一为 NULL，避免空串参与去重。"""
+        monkeypatch.setattr(Config.local_storage.upload, "instant_upload_enabled", False)
+        _, token = register_and_login(test_client)
+        object_key, _ = _register_task(
+            test_client, token, monkeypatch, file_hash="", file_size=128
+        )
+
+        res = _post_callback(test_client, object_key, 128)
+        assert res.status_code == status.HTTP_200_OK, res.json()
+
+        db_session.expire_all()
+        file_entity = db_session.exec(
+            select(FileEntity).where(FileEntity.uri.endswith(object_key))
+        ).first()
+        assert file_entity is not None, "callback did not persist FileEntity"
+        assert file_entity.hash is None
 
     def test_duplicate_callback_is_idempotent(self, test_client, db_session, monkeypatch):
         """OSS 会重试回调：第二次不得重复落地。"""

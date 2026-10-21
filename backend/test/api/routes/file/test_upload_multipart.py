@@ -214,6 +214,53 @@ class TestCreateMultipartTask:
         assert data["signature"]["strategy"] == "multipart"
 
 
+class TestEncryptedDedupPrecedence:
+    """加密上传永不参与秒传：两个开关的任意组合都必须走正常分片上传。
+
+    总开关与加密去重开关的优先级本身由
+    test/unit/test_config_encryption.py::TestInstantUploadPolicy 直接覆盖
+    （服务层的加密回退会掩盖配置优先级，路由层观察不到差异）；这里验证的是
+    用户可见行为：任何组合下都不得签发挑战、都必须发起 Multipart Upload。
+    """
+
+    def _seed_existing_file(self, db_session, file_hash, size=1024):
+        db_session.add(
+            FileEntity(
+                original_name="existing.bin",
+                storage_type=StorageType.OSS,
+                size=size,
+                uri="bucket/existing.bin",
+                hash=file_hash,
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        db_session.commit()
+
+    @pytest.mark.parametrize(
+        ("instant_upload_enabled", "encrypted_dedup_enabled"),
+        [(False, True), (True, True), (True, False), (False, False)],
+    )
+    def test_encrypted_upload_never_gets_challenge(
+            self, test_client, db_session, oss, monkeypatch,
+            instant_upload_enabled, encrypted_dedup_enabled,
+    ):
+        monkeypatch.setattr(
+            Config.local_storage.upload, "instant_upload_enabled", instant_upload_enabled
+        )
+        monkeypatch.setattr(
+            Config.encryption, "dedup_enabled_for_encrypted", encrypted_dedup_enabled
+        )
+        file_hash = "e" * 32
+        self._seed_existing_file(db_session, file_hash)
+
+        _, token = register_and_login(test_client)
+        data = _create_task_ok(test_client, token, file_size=1024, file_hash=file_hash)
+
+        assert "challenge" not in data
+        assert data["signature"]["strategy"] == "multipart"
+        assert oss["initiate"], "加密上传必须发起 OSS Multipart Upload"
+
+
 class TestIssuePartUrls:
     def test_issue_single_part(self, test_client, oss):
         _, token = register_and_login(test_client)
