@@ -228,6 +228,8 @@ export async function uploadChunkedEncrypted(params: ChunkedEncryptUploadParams)
 interface WritableFileStreamLike {
   write(data: Uint8Array): Promise<void>
   close(): Promise<void>
+  /** 放弃写入，不提交半成品文件（旧实现没有此方法，故可选） */
+  abort?(): Promise<void>
 }
 
 interface SaveFileHandleLike {
@@ -239,6 +241,41 @@ type ShowSaveFilePicker = (options?: { suggestedName?: string }) => Promise<Save
 /** 是否支持流式落盘（Chromium 系的 File System Access API） */
 function getSaveFilePicker(): ShowSaveFilePicker | undefined {
   return (window as unknown as { showSaveFilePicker?: ShowSaveFilePicker }).showSaveFilePicker
+}
+
+/** 流式落盘目标的三种结果：可用、用户取消、当前环境不可用（需回退） */
+type SaveTarget =
+  | { status: 'ready'; writable: WritableFileStreamLike }
+  | { status: 'cancelled' }
+  | { status: 'unavailable' }
+
+/**
+ * 打开流式落盘目标；不可用时返回 unavailable 由调用方回退。
+ *
+ * 除浏览器不支持外，站点被禁止“文件编辑”、页面处于受限上下文（iframe / 内嵌
+ * WebView）或用户手势已失效时，showSaveFilePicker / createWritable 会抛出
+ * NotAllowedError / SecurityError。这类环境无法补偿，回退到整份下载即可。
+ */
+async function openSaveTarget(fileName: string): Promise<SaveTarget> {
+  const picker = getSaveFilePicker()
+  if (!picker) return { status: 'unavailable' }
+
+  let handle: SaveFileHandleLike
+  try {
+    handle = await picker({ suggestedName: fileName })
+  } catch (err) {
+    // 用户主动取消保存：正常结束，不回退到内存下载路径
+    if (err instanceof DOMException && err.name === 'AbortError') return { status: 'cancelled' }
+    console.warn('流式落盘不可用，回退为整份下载：', err)
+    return { status: 'unavailable' }
+  }
+
+  try {
+    return { status: 'ready', writable: await handle.createWritable() }
+  } catch (err) {
+    console.warn('流式落盘不可用，回退为整份下载：', err)
+    return { status: 'unavailable' }
+  }
 }
 
 /** 触发浏览器下载（回退路径：需要把整个明文载入内存） */
@@ -256,8 +293,9 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 /**
  * 下载并就地解密加密文件。
  *
- * 优先用 File System Access API 分块流式落盘（内存有界）；不支持时回退为
- * 累积全部明文后触发下载（内存占用等于文件大小）。
+ * 优先用 File System Access API 分块流式落盘（内存有界）；浏览器不支持、站点被
+ * 禁止“文件编辑”或上下文受限（createWritable 抛 NotAllowedError/SecurityError）时，
+ * 回退为累积全部明文后触发下载（内存占用等于文件大小）。
  */
 export async function downloadAndDecrypt(
   meta: EncryptionMetadata,
@@ -287,25 +325,24 @@ export async function downloadAndDecrypt(
     return new Uint8Array(buffer)
   }
 
-  const picker = getSaveFilePicker()
-  if (picker) {
-    let handle: SaveFileHandleLike
-    try {
-      handle = await picker({ suggestedName: fileName })
-    } catch (err) {
-      // 用户主动取消保存：正常结束，不回退到内存下载路径
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      throw err
-    }
-
-    const writable = await handle.createWritable()
+  const target = await openSaveTarget(fileName)
+  if (target.status === 'cancelled') return
+  if (target.status === 'ready') {
+    const { writable } = target
     try {
       for (let index = 0; index < chunkCount; index += 1) {
         const plaintext = await decryptChunk(key, contentNonce, index, await fetchChunk(index))
         await writable.write(plaintext)
       }
-    } finally {
       await writable.close()
+    } catch (err) {
+      // 解密/写入失败时放弃半成品，避免把截断文件提交到用户选的路径
+      try {
+        await writable.abort?.()
+      } catch {
+        // 忽略 abort 自身的失败
+      }
+      throw err
     }
     return
   }

@@ -94,6 +94,38 @@ function plaintext(size = PLAINTEXT_SIZE): Uint8Array {
   return Uint8Array.from({ length: size }, (_, i) => (i * 7 + 1) % 256)
 }
 
+/** 安装回退路径（<a download>）所需的 document / URL 桩，返回可断言的锚点 */
+function installBlobDownload() {
+  const created: { download?: string; href?: string } = {}
+  const anchor = {
+    set download(value: string) {
+      created.download = value
+    },
+    set href(value: string) {
+      created.href = value
+    },
+    click: vi.fn(),
+    remove: vi.fn(),
+  }
+  vi.stubGlobal('document', {
+    createElement: vi.fn().mockReturnValue(anchor),
+    body: { appendChild: vi.fn() },
+  })
+  vi.stubGlobal('URL', {
+    createObjectURL: vi.fn().mockReturnValue('blob:mock'),
+    revokeObjectURL: vi.fn(),
+  })
+  return { anchor, created }
+}
+
+/** 浏览器拒绝写入本地文件时 File System Access API 抛出的错误 */
+function notAllowedError(): DOMException {
+  return new DOMException(
+    'The request is not allowed by the user agent or the platform in the current context.',
+    'NotAllowedError',
+  )
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('downloadAndDecrypt', () => {
@@ -166,33 +198,74 @@ describe('downloadAndDecrypt', () => {
     const { ciphertext } = await encryptToCiphertext(original)
     const ranges: string[] = []
     vi.stubGlobal('fetch', rangeFetch(ciphertext, ranges))
-
-    // 回退路径依赖 document / URL，这些在 node 环境下不存在，此处只验证它确实走到了回退分支
-    const created: { download?: string; href?: string } = {}
-    const anchor = {
-      set download(value: string) {
-        created.download = value
-      },
-      set href(value: string) {
-        created.href = value
-      },
-      click: vi.fn(),
-      remove: vi.fn(),
-    }
     vi.stubGlobal('window', {}) // 没有 showSaveFilePicker
-    vi.stubGlobal('document', {
-      createElement: vi.fn().mockReturnValue(anchor),
-      body: { appendChild: vi.fn() },
-    })
-    vi.stubGlobal('URL', {
-      createObjectURL: vi.fn().mockReturnValue('blob:mock'),
-      revokeObjectURL: vi.fn(),
-    })
+    const { anchor, created } = installBlobDownload()
 
     await downloadAndDecrypt(metadata(), 'https://bucket/obj', 'secret.bin')
 
     expect(ranges).toHaveLength(CHUNK_COUNT)
     expect(created.download).toBe('secret.bin')
     expect(anchor.click).toHaveBeenCalledTimes(1)
+  })
+
+  it('createWritable 被浏览器拒绝（NotAllowedError）时回退为整份下载', async () => {
+    const original = plaintext()
+    const { ciphertext } = await encryptToCiphertext(original)
+    const ranges: string[] = []
+    vi.stubGlobal('fetch', rangeFetch(ciphertext, ranges))
+    vi.stubGlobal('window', {
+      showSaveFilePicker: vi.fn().mockResolvedValue({
+        createWritable: vi.fn().mockRejectedValue(notAllowedError()),
+      }),
+    })
+    const { anchor, created } = installBlobDownload()
+
+    await expect(
+      downloadAndDecrypt(metadata(), 'https://bucket/obj', 'secret.bin'),
+    ).resolves.toBeUndefined()
+
+    expect(ranges).toHaveLength(CHUNK_COUNT)
+    expect(created.download).toBe('secret.bin')
+    expect(anchor.click).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存对话框被环境拒绝（SecurityError）时回退为整份下载', async () => {
+    const original = plaintext()
+    const { ciphertext } = await encryptToCiphertext(original)
+    vi.stubGlobal('fetch', rangeFetch(ciphertext, []))
+    vi.stubGlobal('window', {
+      showSaveFilePicker: vi
+        .fn()
+        .mockRejectedValue(new DOMException('must be handling a user gesture', 'SecurityError')),
+    })
+    const { anchor } = installBlobDownload()
+
+    await downloadAndDecrypt(metadata(), 'https://bucket/obj', 'secret.bin')
+
+    expect(anchor.click).toHaveBeenCalledTimes(1)
+  })
+
+  it('写入失败时放弃半成品，不提交截断文件', async () => {
+    const original = plaintext()
+    const { ciphertext } = await encryptToCiphertext(original)
+    vi.stubGlobal('fetch', rangeFetch(ciphertext, []))
+    const abort = vi.fn().mockResolvedValue(undefined)
+    const close = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('window', {
+      showSaveFilePicker: vi.fn().mockResolvedValue({
+        createWritable: vi.fn().mockResolvedValue({
+          write: vi.fn().mockRejectedValue(new Error('disk full')),
+          close,
+          abort,
+        }),
+      }),
+    })
+
+    await expect(
+      downloadAndDecrypt(metadata(), 'https://bucket/obj', 'secret.bin'),
+    ).rejects.toThrow('disk full')
+
+    expect(abort).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
   })
 })
