@@ -10,6 +10,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     server: {
+      // 5173 落在 Windows 的保留端口段内（Hyper-V/WinNAT 常见为 5162-5261），
+      // 绑定会直接报 EACCES，因此改用保留段之外的端口
+      port: 3000,
       proxy: {
         '/api': {
           target: apiProxyTarget,
