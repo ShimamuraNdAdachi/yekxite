@@ -358,9 +358,24 @@ class OssService(DirectUploadBackend):
         client = self.get_oss_client_by_sts_credentials(token_data)
 
         with _translate_oss_errors("AbortMultipartUpload"):
-            client.abort_multipart_upload(oss.AbortMultipartUploadRequest(
-                bucket=bucket,
-                key=object_key,
-                upload_id=upload_id,
-            ))
+            try:
+                client.abort_multipart_upload(oss.AbortMultipartUploadRequest(
+                    bucket=bucket,
+                    key=object_key,
+                    upload_id=upload_id,
+                ))
+            except oss_exceptions.OperationError as exc:
+                service_error = exc.unwrap()
+                if (
+                        isinstance(service_error, oss_exceptions.ServiceError)
+                        and service_error.code == "NoSuchUpload"
+                ):
+                    # 幂等：upload 已经完成/中止，或 OSS 侧已过期清理，没有残片可回收
+                    app_logger.info(
+                        f"OSS multipart upload already gone, nothing to abort: "
+                        f"key={object_key}, upload_id={upload_id}, "
+                        f"request_id={service_error.request_id}"
+                    )
+                    return
+                raise
         app_logger.info(f"aborted OSS multipart upload: key={object_key}, upload_id={upload_id}")

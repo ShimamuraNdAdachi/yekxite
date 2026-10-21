@@ -108,6 +108,24 @@ def test_oss_403_is_translated_to_business_exception(monkeypatch, operation, cal
     assert REQUEST_ID in exc.detail
 
 
+def test_abort_treats_no_such_upload_as_success(monkeypatch):
+    """upload 已不存在时 abort 是幂等成功，清理任务不应无限重试。"""
+    _install_client(monkeypatch, _operation_error(status_code=404, code="NoSuchUpload"))
+
+    OssService().abort_multipart_upload(OBJECT_KEY, UPLOAD_ID)
+
+
+def test_abort_still_raises_other_404(monkeypatch):
+    """只吞 NoSuchUpload，其他 404 不能被误判为清理成功。"""
+    error = _operation_error(status_code=404, code="NoSuchKey")
+    _install_client(monkeypatch, error)
+
+    with pytest.raises(oss_exceptions.OperationError) as exc_info:
+        OssService().abort_multipart_upload(OBJECT_KEY, UPLOAD_ID)
+
+    assert exc_info.value is error
+
+
 def test_non_403_service_error_is_raised_unchanged(monkeypatch):
     error = _operation_error(status_code=404, code="NoSuchUpload")
     _install_client(monkeypatch, error)
