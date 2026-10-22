@@ -76,7 +76,11 @@ class OssCallbackVerifier:
 
     def _decode_pub_key_url(self, encoded: str) -> str:
         """
-        Base64 解码公钥地址，并校验域名。
+        Base64 解码公钥地址，校验域名，并归一化为 HTTPS 下载地址。
+
+        公钥地址来自未参与签名的请求头，允许 OSS 官方的 http 形式（OSS 实际
+        下发的就是 http://gosspublic.alicdn.com/...），但下载时必须强制 HTTPS，
+        否则中间人可替换公钥并伪造任意回调签名。
         """
 
         try:
@@ -89,7 +93,9 @@ class OssCallbackVerifier:
 
         parsed = urlparse(url)
 
-        if parsed.scheme != "https":
+        # OSS 实际下发的是 http://gosspublic.alicdn.com/...（官方文档示例亦然）。
+        # 允许该形式，但下载时强制升级 HTTPS，避免公钥被中间人替换。
+        if parsed.scheme not in ("http", "https"):
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN,
                 "Invalid public key protocol",
@@ -100,6 +106,9 @@ class OssCallbackVerifier:
                 status.HTTP_403_FORBIDDEN,
                 "Invalid public key host",
             )
+
+        if parsed.scheme == "http":
+            url = parsed._replace(scheme="https").geturl()
 
         return url
 

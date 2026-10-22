@@ -4,6 +4,7 @@ OssService.verify_callback 每次回调都新建 OssCallbackVerifier，
 因此公钥缓存必须挂在模块级，否则等于每次回调都同步下载一次公钥。
 """
 import asyncio
+import base64
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -61,4 +62,38 @@ class TestBadPublicKey:
 
         with pytest.raises(HTTPException) as excinfo:
             asyncio.run(module.OssCallbackVerifier()._load_public_key(url))
+        assert excinfo.value.status_code == 403
+
+
+def _encode_url(url: str) -> str:
+    return base64.b64encode(url.encode()).decode()
+
+
+class TestDecodePublicKeyUrl:
+    def test_accepts_https_aliyun_host(self):
+        url = "https://gosspublic.aliyuncs.com/callback_pub_key.pem"
+        assert module.OssCallbackVerifier()._decode_pub_key_url(_encode_url(url)) == url
+
+    def test_upgrades_http_aliyun_url_to_https(self):
+        """回归：OSS 实际下发 http://gosspublic.alicdn.com/...。
+
+        允许 http 形式，但下载必须升级为 HTTPS：公钥地址头不参与签名，
+        明文下载会让中间人替换公钥并伪造回调签名。
+        """
+        url = "http://gosspublic.alicdn.com/callback_pub_key_v1.pem"
+        assert (
+            module.OssCallbackVerifier()._decode_pub_key_url(_encode_url(url))
+            == "https://gosspublic.alicdn.com/callback_pub_key_v1.pem"
+        )
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("https://evil.example.com/callback_pub_key.pem", id="untrusted-host"),
+            pytest.param("ftp://gosspublic.alicdn.com/callback_pub_key.pem", id="unsupported-scheme"),
+        ],
+    )
+    def test_rejects_untrusted_url(self, url):
+        with pytest.raises(HTTPException) as excinfo:
+            module.OssCallbackVerifier()._decode_pub_key_url(_encode_url(url))
         assert excinfo.value.status_code == 403
