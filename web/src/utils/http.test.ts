@@ -27,6 +27,12 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(err, 'fallback')).toContain('403')
   })
 
+  it('203 回调失败给出区别于直传失败的文案', () => {
+    const message = getErrorMessage(new OssUploadError(203, ''), 'fallback')
+    expect(message).toContain('回调失败')
+    expect(message).toContain('203')
+  })
+
   it('未知错误使用 fallback', () => {
     expect(getErrorMessage(undefined, '删除失败')).toBe('删除失败')
     expect(getErrorMessage({}, '删除失败')).toBe('删除失败')

@@ -5,7 +5,7 @@
  * `err.response.data.detail`，而是统一调用 getErrorMessage。
  */
 
-import { OssUploadError } from './file'
+import { OSS_CALLBACK_FAILED_STATUS, OssUploadError } from './file'
 
 /** 后端统一响应体（成功与失败同构） */
 interface ResultBody {
@@ -53,9 +53,12 @@ export function isNotFoundError(err: unknown): boolean {
  */
 export function getErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof OssUploadError) {
-    return import.meta.env.DEV && err.body
-      ? `OSS 上传失败（${err.status}）：${err.body}`
-      : `OSS 上传失败（${err.status}）`
+    // 203 与普通直传失败区分开：文件可能已在 OSS 上，只是没入库，重传即可
+    const prefix =
+      err.status === OSS_CALLBACK_FAILED_STATUS
+        ? `文件已上传，但服务端回调失败（${err.status}）`
+        : `OSS 上传失败（${err.status}）`
+    return import.meta.env.DEV && err.body ? `${prefix}：${err.body}` : prefix
   }
 
   const body = (err as { response?: { data?: ResultBody } })?.response?.data

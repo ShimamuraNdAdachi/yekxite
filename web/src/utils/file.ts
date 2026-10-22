@@ -79,6 +79,15 @@ export function buildOssUploadFormData(signature: UploadSignature, file: Blob): 
   return formData
 }
 
+/**
+ * OSS 回调失败时返回的状态码。
+ *
+ * 文件字节本身已上传成功，但服务端回调（落地元数据）没有返回 200，OSS 改用 203
+ * 并把回调服务的响应体带回来。203 属于 2xx，只判断 `res.ok` 会把它当成上传成功，
+ * 表现为「前端显示成功、文件列表里却没有」。
+ */
+export const OSS_CALLBACK_FAILED_STATUS = 203
+
 /** OSS 直传失败错误：携带 HTTP 状态码与 OSS 返回的错误体（便于排查 403 等原因） */
 export class OssUploadError extends Error {
   readonly status: number
@@ -133,7 +142,8 @@ export async function uploadToOss(signature: UploadSignature, file: Blob): Promi
     headers: signature.headers,
     body,
   })
-  if (!res.ok) {
+  // 203 代表回调失败，虽然是 2xx 也必须当成失败：此时元数据没有入库
+  if (!res.ok || res.status === OSS_CALLBACK_FAILED_STATUS) {
     const responseBody = await res.text().catch(() => '')
     throw new OssUploadError(res.status, responseBody)
   }

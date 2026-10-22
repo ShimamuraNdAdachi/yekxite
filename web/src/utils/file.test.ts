@@ -135,6 +135,23 @@ describe('uploadToOss', () => {
       body: '<Error><Code>AccessDenied</Code></Error>',
     })
   })
+
+  it('203 回调失败虽然是 2xx 也要抛出，避免「显示成功但没入库」', async () => {
+    const callbackBody = '{"success":false,"message":"Invalid OSS callback signature"}'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 203,
+        text: vi.fn().mockResolvedValue(callbackBody),
+      }),
+    )
+
+    await expect(uploadToOss(signature, new Blob(['x']))).rejects.toMatchObject({
+      status: 203,
+      body: callbackBody,
+    })
+  })
 })
 
 /**
