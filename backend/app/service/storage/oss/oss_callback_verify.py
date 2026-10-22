@@ -1,6 +1,6 @@
 import base64
 import hashlib
-from urllib.parse import urlparse, unquote
+from urllib.parse import unquote, urlparse
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -9,6 +9,8 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from fastapi import HTTPException, Request, status
 
 from app.core.config import Config
+from app.core.logger import security_logger
+from app.utils.ip import get_real_ip
 
 public_key_hosts = Config.oss.public_key_hosts
 
@@ -22,7 +24,78 @@ def clear_public_key_cache() -> None:
     _PUBLIC_KEY_CACHE.clear()
 
 
+_B64_ALPHABET = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+)
+
+
+class _CallbackSignatureError(HTTPException):
+    """验签不通过：附带验签输入，仅供日志定位是哪一段对不上。"""
+
+    def __init__(
+        self,
+        auth_string: bytes,
+        pub_key_url: str,
+        raw_authorization: str,
+        signature: bytes,
+        public_key_pem: bytes,
+    ) -> None:
+        super().__init__(
+            status.HTTP_403_FORBIDDEN,
+            "Invalid OSS callback signature",
+        )
+        self.auth_string = auth_string
+        self.pub_key_url = pub_key_url
+        self.raw_authorization = raw_authorization
+        self.signature = signature
+        self.public_key_pem = public_key_pem
+
+
+def _log_rejection(request: Request, exc: HTTPException) -> None:
+    """验签失败留痕：访问日志只有状态码，无法区分「缺头 / 公钥异常 / 验签失败」。
+
+    只记录关键请求头是否存在，不记录 Authorization 的值：回调签名虽不保密，
+    但完整记录会把安全日志变成可重放请求的样本库。
+    """
+    headers = request.headers
+    message = (
+        f"OSS callback rejected | path={request.url.path}"
+        f" | ip={get_real_ip(request)}"
+        f" | status={exc.status_code}"
+        f" | reason={exc.detail}"
+        f" | has_authorization={bool(headers.get('authorization'))}"
+        f" | has_pub_key_url={bool(headers.get('x-oss-pub-key-url'))}"
+    )
+
+    if isinstance(exc, _CallbackSignatureError):
+        # 签名原文 = path[?query]\nbody，任一段被反向代理改写都会验不过；
+        # 记录长度与摘要 + body 前缀，便于和 OSS 实际发送的内容逐段比对。
+        auth_path, _, auth_body = exc.auth_string.partition(b"\n")
+        # 2048 位 RSA 签名为 256 字节；长度对不上或出现字母表外字符，
+        # 说明 Authorization 头在传输途中被截断/改写。
+        unexpected = "".join(sorted({
+            char for char in exc.raw_authorization if char not in _B64_ALPHABET
+        }))
+        message += (
+            f" | pub_key_url={exc.pub_key_url}"
+            f" | pub_key_sha256={hashlib.sha256(exc.public_key_pem).hexdigest()}"
+            f" | auth_path={auth_path.decode('utf-8', 'replace')}"
+            f" | auth_body_len={len(auth_body)}"
+            f" | auth_body_md5={hashlib.md5(auth_body).hexdigest()}"
+            f" | auth_body_prefix={auth_body[:200]!r}"
+            f" | authorization_len={len(exc.raw_authorization)}"
+            f" | signature_len={len(exc.signature)}"
+            f" | unexpected_in_authorization={unexpected!r}"
+        )
+
+    security_logger.warning(message)
+
+
 class OssCallbackVerifier:
+
+    def __init__(self) -> None:
+        # 本次验签实际使用的公钥 PEM，仅用于失败时记录指纹
+        self._public_key_pem: bytes | None = None
 
     async def verify(self, request) -> None:
         """
@@ -36,8 +109,15 @@ class OssCallbackVerifier:
             5. 构造待验签字符串
             6. RSA-MD5 验签
 
-            验证失败抛出 Exception。
+            验证失败记录 security 日志（含具体原因）后抛出 HTTPException(403)。
         """
+        try:
+            await self._verify(request)
+        except HTTPException as exc:
+            _log_rejection(request, exc)
+            raise
+
+    async def _verify(self, request) -> None:
         authorization = request.headers.get("authorization")
         pub_key_url = request.headers.get("x-oss-pub-key-url")
 
@@ -62,16 +142,21 @@ class OssCallbackVerifier:
         signature = base64.b64decode(authorization)
 
         try:
+            # 传原文：cryptography 对 RSA 的 verify 会按 algorithm 自行做摘要，
+            # 传 md5(auth_string).digest() 等于哈希两次，任何真实回调都验不过。
             public_key.verify(
                 signature,
-                hashlib.md5(auth_string).digest(),
+                auth_string,
                 padding.PKCS1v15(),
                 hashes.MD5(),
             )
         except InvalidSignature:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "Invalid OSS callback signature",
+            raise _CallbackSignatureError(
+                auth_string,
+                public_key_url,
+                authorization,
+                signature,
+                self._public_key_pem,
             )
 
     def _decode_pub_key_url(self, encoded: str) -> str:
@@ -133,6 +218,8 @@ class OssCallbackVerifier:
 
             pem = resp.content
             _PUBLIC_KEY_CACHE[url] = pem
+
+        self._public_key_pem = pem
 
         try:
             return serialization.load_pem_public_key(pem)
