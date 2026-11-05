@@ -30,7 +30,7 @@
 
 `encryption_enabled` from `/upload/config` decides whether the frontend shows the "encrypted upload" toggle (server-side switch: `Config.encryption.enabled`).
 
-1. POST `/upload/multipart/task` → create an encrypted task: the backend generates a per-file 32-byte DEK (`os.urandom`) and an 8-byte `content_nonce`, wraps the DEK with `E2EE_MASTER_KEY` into the task context, calls `InitiateMultipartUpload` to obtain the OSS `upload_id`, and returns the encryption params (`signature.strategy = "multipart"`) plus the **first batch** of presigned part URLs
+1. POST `/upload/multipart/task` → create an encrypted task: the backend generates a per-file 32-byte DEK (`os.urandom`) and an 8-byte `content_nonce`, wraps the DEK with the current master-key version (`encryption.master_key_version` in the keyring) into the task context, calls `InitiateMultipartUpload` to obtain the OSS `upload_id`, and returns the encryption params (`signature.strategy = "multipart"`) plus the **first batch** of presigned part URLs
 2. Per chunk on the client: `file.slice()` → AES-GCM encrypt (IV = `content_nonce(8) ‖ uint32_be(chunk_index)`, AAD = `"ykx1" ‖ nonce ‖ index`, ciphertext = plaintext + 16-byte tag) → `PUT` to the presigned part URL; only one ciphertext chunk is held in memory at a time
 3. When the first batch runs out, POST `/upload/multipart/part-urls` to request more in batches (capped by `Config.encryption.max_part_url_batch_size`)
 4. Once all parts are uploaded → POST `/upload/multipart/complete`: the backend calls OSS `ListParts` for **authoritative** sizes (part numbers must cover exactly `1..chunk_count`; non-last parts `chunk_size+16`, last part remaining plaintext+16), completes the multipart upload with the OSS etags, then persists `FileEntity` + `FileEncryption` in a single transaction
@@ -40,8 +40,29 @@ Download: for encrypted files, `GET /drive/file/download-url` also returns `encr
 
 ### Encrypted-upload conventions
 
-- **Not zero-knowledge**: the DEK is generated server-side and stored wrapped with `E2EE_MASTER_KEY`, so the backend can decrypt; the TLS terminator sees the DEK; read access (owner/editor/viewer) equals decryption capability. `file_encryption.wrapping_scheme` / `key_version` are the seam for upgrading to true end-to-end encryption
+- **Not zero-knowledge**: the DEK is generated server-side and stored wrapped with the matching version in the master-key keyring, so the backend can decrypt; the TLS terminator sees the DEK; read access (owner/editor/viewer) equals decryption capability. `file_encryption.wrapping_scheme` / `key_version` are the seam for true end-to-end encryption and master-key rotation
 - Encrypted tasks **skip instant-upload dedup** (the `file_hash` semantics conflict with encrypted content, and the server-side possession proof needs plaintext ranges): the dedup code is kept and `Config.encryption.dedup_enabled_for_encrypted` is a reserved switch **subordinate to the instant-upload master switch** `Config.upload.instant_upload_enabled` (disabled entirely while the master switch is off). Encrypted files store no plaintext hash, so any hit can only be a plaintext object; reusing it would silently downgrade encryption, so even with the reserved switch on the server falls back to a normal encrypted upload. On finalize, `FileEntity.hash` is set to NULL so dedup structurally cannot match
 - The OSS form callback only fires for PostObject and **does not apply** to `CompleteMultipartUpload`; encrypted tasks are finalized by an authenticated client call to `/upload/multipart/complete` (task ownership checked), and `handle_callback` returns early for any task whose context carries `encryption`
 - Only one new table is added (`file_encryption`) — `create_all` creates missing tables on an existing database but never ALTERs; all encryption/multipart params live in the existing `UploadTask.context` JSON column, so no migration is needed
 - **OSS CORS is a hard prerequisite**: the bucket must allow the web origin and methods `PUT/GET/HEAD` (`PUT` for part upload, `GET` + `Range` for decrypt-on-download). Part ETags are read server-side via `ListParts`, and the client does not read response headers, so `ETag` need not be exposed
+
+### Master key versions and rotation
+
+The master key is a versioned keyring rather than a single fixed value:
+
+- `E2EE_MASTER_KEYS` (`.env`): a JSON object such as `{"1": "<secret>", "2": "<secret>"}` mapping version numbers to raw secrets (the server derives a Fernet key via SHA-256).
+- `E2EE_MASTER_KEY` (legacy): compatibility fallback. It is v1 when `E2EE_MASTER_KEYS` is absent; if the JSON ring has no v1 it is also backfilled as v1 (so a rolling rotation can add the new version first). If both declare v1 with different values, `E2EE_MASTER_KEYS` wins and a warning is emitted.
+- `encryption.master_key_version` (`config.yml`): the **current write version**; every new DEK is wrapped with it. Startup fails if that version is missing from the keyring.
+- Reads dispatch by `file_encryption.key_version`, so old records stay decryptable while new files use the current version. `file_encryption.wrapping_scheme` currently supports only `server_master_v1`.
+- Unwrap failures (missing version / wrong key / corrupted ciphertext / unknown scheme) return a structured 500 `file encryption key unavailable` whose detail carries `reason` / `file_id` / `key_version` / `wrapping_scheme`, and are written to `app.log` — no more opaque raw 500.
+- An upload task records the `key_version` used at creation in `UploadTask.context`; on `complete` the backend unwraps with that version and **re-wraps with the current write version** before writing `file_encryption`. A rotation between task creation and completion therefore still lands correctly, but the old key must remain until in-flight tasks finish.
+
+**Rotation steps** (v1 → v2):
+
+1. Back up the current keyring; keep both v1 and v2 in `E2EE_MASTER_KEYS` and set `encryption.master_key_version` to `2`, then roll out the backend (dual-read, new writes on v2).
+2. Rehearse: `cd backend && uv run python rewrap_dek.py --dry-run` and confirm every old record unwraps (`failed` is 0).
+3. Migrate: `uv run python rewrap_dek.py --batch-size 500` (optionally `--source-version 1` to migrate one version, `--limit` for a canary). The script pages by primary-key keyset and commits per batch, so re-running after an interruption resumes; it exits with code 1 if any record failed, leaving those rows untouched for the next run.
+4. Verify: a second `--dry-run` should scan 0 old-version rows, or check `SELECT key_version, count(*) FROM file_encryption GROUP BY key_version` directly.
+5. Only after all old-version `upload_task` rows have completed or been cleaned up may you remove v1 from `E2EE_MASTER_KEYS` (removing it early makes in-flight tasks and un-migrated records permanently undecryptable).
+
+> Losing the master key means every encrypted file is permanently unrecoverable. The keyring must be backed up offline, and a restore drill is a release prerequisite.

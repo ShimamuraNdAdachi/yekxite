@@ -257,6 +257,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Response**:
   - Success: `200 OK` - returns `{url, method, expires_at}`
   - Failure: `403 Forbidden` - the file does not belong to the current user
+  - Failure: `500 Internal Server Error` - the master-key version or wrapping scheme for an encrypted file is unavailable (`message` is `file encryption key unavailable`; detail carries `reason` / `key_version` / `file_id`)
 
 ---
 

@@ -30,7 +30,7 @@
 
 由 `/upload/config` 返回的 `encryption_enabled` 决定前端是否展示「加密上传」开关（服务端开关为 `Config.encryption.enabled`）。
 
-1. POST `/upload/multipart/task` → 创建加密任务：后端生成每文件 32 字节 DEK（`os.urandom`）与 8 字节 `content_nonce`，用 `E2EE_MASTER_KEY` 包裹后暂存任务上下文，`InitiateMultipartUpload` 拿到 OSS `upload_id`，返回加密参数（`signature.strategy = "multipart"`）+ **首批**分片预签名 URL
+1. POST `/upload/multipart/task` → 创建加密任务：后端生成每文件 32 字节 DEK（`os.urandom`）与 8 字节 `content_nonce`，用当前主密钥版本（keyring 中 `encryption.master_key_version` 对应项）包裹后暂存任务上下文，`InitiateMultipartUpload` 拿到 OSS `upload_id`，返回加密参数（`signature.strategy = "multipart"`）+ **首批**分片预签名 URL
 2. 客户端逐块：`file.slice()` → AES-GCM 加密（IV = `content_nonce(8) ‖ uint32_be(chunk_index)`，AAD = `"ykx1" ‖ nonce ‖ index`，密文 = 明文 + 16 字节 tag）→ `PUT` 到预签名分片地址；内存中同时只持有一个密文分块
 3. 首批地址用尽时 POST `/upload/multipart/part-urls` 按批（上限 `Config.encryption.max_part_url_batch_size`）申请
 4. 全部分片上传完 → POST `/upload/multipart/complete`：后端调 OSS `ListParts` 取**权威**分片大小校验（分片号必须恰好覆盖 `1..chunk_count`，非末块 `chunk_size+16`、末块剩余明文+16），以 OSS 的 etag 合并分片，再落地 `FileEntity` + `FileEncryption`（一个事务内）
@@ -40,8 +40,29 @@
 
 ### 加密上传关键约定
 
-- **非零知识**：DEK 由服务端生成并用 `E2EE_MASTER_KEY` 包裹存储，后端可解密；TLS 终结层可见 DEK；有读权限（owner/editor/viewer）即等于有解密能力。`file_encryption.wrapping_scheme` / `key_version` 是升级到真正端到端加密的接缝
+- **非零知识**：DEK 由服务端生成并用主密钥 keyring 中对应版本包裹存储，后端可解密；TLS 终结层可见 DEK；有读权限（owner/editor/viewer）即等于有解密能力。`file_encryption.wrapping_scheme` / `key_version` 是升级到真正端到端加密与主密钥轮换的接缝
 - 加密任务**跳过秒传去重**（`file_hash` 与非加密内容语义冲突，且服务端持有证明需读明文区间）：去重代码保留，`Config.encryption.dedup_enabled_for_encrypted` 为预留开关，且**从属于秒传总开关** `Config.upload.instant_upload_enabled`（总开关关闭时一律禁用）。加密文件不存明文 hash，命中只可能是明文对象，复用会造成静默加密降级，因此即使预留开关开启，服务端也回退为正常加密上传；加密落地时 `FileEntity.hash` 置 NULL，使去重结构上不可能命中
 - OSS 表单回调只对 PostObject 触发，**不适用于** `CompleteMultipartUpload`；加密任务由客户端凭 Bearer + 任务归属调 `/upload/multipart/complete` 落地，`handle_callback` 对带 `encryption` 上下文的任务直接返回
 - 只新增 `file_encryption` 一张表（`create_all` 可在已有库建缺失的新表，但不会 ALTER 旧表）；加密/分片参数全部塞进已有 `UploadTask.context` JSON 列，因此本次无需迁移
 - **OSS CORS 是硬前提**：bucket 必须允许 Web 源、方法 `PUT/GET/HEAD`（`PUT` 用于分片上传，`GET` + `Range` 用于下载解密）。分片 ETag 由服务端经 `ListParts` 获取，客户端不读取响应头，因此无需暴露 `ETag`
+
+### 主密钥版本与轮换
+
+主密钥不再是一个固定值，而是一个按版本号索引的 keyring：
+
+- `E2EE_MASTER_KEYS`（`.env`）：JSON 对象，形如 `{"1": "<secret>", "2": "<secret>"}`，键是版本号，值是原始密钥（服务端用 SHA-256 派生 Fernet key）。
+- `E2EE_MASTER_KEY`（旧变量）：兼容回退。未配置 `E2EE_MASTER_KEYS` 时作为 v1；已配置但 JSON 中没有 v1 时，也会自动补为 v1（便于「只新增新版本、暂留旧变量」的滚动轮换）。两者都声明 v1 且值不同时以 `E2EE_MASTER_KEYS` 为准并告警。
+- `encryption.master_key_version`（`config.yml`）：**当前写入版本**，新 DEK 一律用它包裹；启动时若该版本不在 keyring 中，应用直接启动失败。
+- 读取时按 `file_encryption.key_version` 分派：旧版本记录用旧 key 解包，新文件用当前版本包裹。`file_encryption.wrapping_scheme` 目前只支持 `server_master_v1`。
+- 解包失败（版本缺失 / 密钥不匹配 / 密文损坏 / 未知 scheme）返回 500 `file encryption key unavailable`，detail 携带 `reason` / `file_id` / `key_version` / `wrapping_scheme`，并写入 `app.log`，不再是不可诊断的裸 500。
+- 上传任务在 `UploadTask.context` 中记录创建时的 `key_version`；`complete` 时先用该版本解包，再按**当前写入版本**重新包裹写入 `file_encryption`。因此任务创建后发生轮换也能正确落地，但旧 key 必须保留到在途任务结束。
+
+**轮换步骤**（v1 → v2 为例）：
+
+1. 备份当前 keyring；在 `E2EE_MASTER_KEYS` 中同时保留 v1 与 v2，并把 `encryption.master_key_version` 调为 `2`，滚动发布后端（此时双读、新写入走 v2）。
+2. 演练：`cd backend && uv run python rewrap_dek.py --dry-run`，确认所有旧记录都能解包（`failed` 为 0）。
+3. 迁移：`uv run python rewrap_dek.py --batch-size 500`（可加 `--source-version 1` 只迁移指定版本、`--limit` 做灰度）。脚本按主键 keyset 分批、每批独立提交，中断后重复执行即续跑；有失败记录时退出码为 1，失败行保持原样并在下次运行重试。
+4. 验证：再次 `--dry-run` 应扫描到 0 条旧版本；也可直接查 `SELECT key_version, count(*) FROM file_encryption GROUP BY key_version`。
+5. 等待 `upload_task` 中旧版本任务全部完成/过期清理后，才从 `E2EE_MASTER_KEYS` 移除 v1（提前移除会让在途任务与未迁移记录永久不可解）。
+
+> 主密钥丢失 = 已加密文件永久不可恢复。keyring 必须离线备份，且备份与恢复演练属于上线前置条件。

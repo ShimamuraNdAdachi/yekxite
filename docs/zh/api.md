@@ -237,6 +237,7 @@
 - **响应**:
   - 成功: `200 OK` - 返回 `{url, method, expires_at}`
   - 失败: `403 Forbidden` - 文件不属于当前用户
+  - 失败: `500 Internal Server Error` - 加密文件的主密钥版本或包裹方案不可用（`message` 为 `file encryption key unavailable`，detail 含 `reason` / `key_version` / `file_id`）
 
 ---
 

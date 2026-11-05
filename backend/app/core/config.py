@@ -1,10 +1,89 @@
+import json
+import warnings
+
 import yaml
 from typing import Any
 from pydantic_settings import BaseSettings, SettingsConfigDict, PydanticBaseSettingsSource
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, PrivateAttr, model_validator
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent.parent.parent
+
+
+def build_master_keyring(
+        encoded: str | None,
+        legacy: str | None,
+        *,
+        required_version: int,
+) -> dict[int, str]:
+    """解析 E2EE 主密钥 ring。
+
+    优先使用 ``E2EE_MASTER_KEYS``（JSON 对象，键为版本号字符串），
+    并保留旧版单密钥 ``E2EE_MASTER_KEY`` 作为 v1 兼容回退：
+
+    - 未配置 ``E2EE_MASTER_KEYS``：``E2EE_MASTER_KEY`` 即 v1；
+    - 已配置 ``E2EE_MASTER_KEYS`` 但其中没有 v1，而旧变量仍在：旧变量补为 v1，
+      便于「保留旧变量、只新增新版本」的滚动轮换；
+    - 两者都声明了 v1 且值不同：以 ``E2EE_MASTER_KEYS`` 为准并告警。
+
+    ``required_version``（当前写入版本）必须存在于 ring 中，否则启动即失败。
+    """
+    legacy_secret = legacy if legacy and legacy.strip() else None
+    encoded_ring = (encoded or "").strip() or None
+
+    if encoded_ring is None:
+        if legacy_secret is None:
+            raise ValueError(
+                "E2EE master key is not configured: set E2EE_MASTER_KEYS "
+                '(JSON keyring, e.g. {"1": "<secret>"}) or legacy E2EE_MASTER_KEY'
+            )
+        keyring = {1: legacy_secret}
+    else:
+        try:
+            data = json.loads(encoded_ring)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"E2EE_MASTER_KEYS is not valid JSON: {exc}") from exc
+
+        if not isinstance(data, dict) or not data:
+            raise ValueError(
+                'E2EE_MASTER_KEYS must be a non-empty JSON object, e.g. {"1": "<secret>"}'
+            )
+
+        keyring: dict[int, str] = {}
+        for raw_version, secret in data.items():
+            try:
+                version = int(raw_version)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"E2EE_MASTER_KEYS contains a non-integer key version: {raw_version!r}"
+                ) from exc
+            if version < 1:
+                raise ValueError(
+                    f"E2EE_MASTER_KEYS key version must be >= 1, got {version}"
+                )
+            if not isinstance(secret, str) or not secret.strip():
+                raise ValueError(
+                    f"E2EE_MASTER_KEYS[{version}] must be a non-empty string secret"
+                )
+            keyring[version] = secret
+
+        if legacy_secret is not None:
+            if 1 not in keyring:
+                keyring[1] = legacy_secret
+            elif keyring[1] != legacy_secret:
+                warnings.warn(
+                    "E2EE_MASTER_KEY differs from E2EE_MASTER_KEYS[1]; "
+                    "E2EE_MASTER_KEYS takes precedence and the legacy value is ignored",
+                    stacklevel=2,
+                )
+
+    if required_version not in keyring:
+        raise ValueError(
+            f"encryption.master_key_version ({required_version}) is not present in the "
+            f"E2EE master keyring (configured versions: {sorted(keyring)}); "
+            "add the key before switching the write version"
+        )
+    return keyring
 
 
 class AppConfig(BaseModel):
@@ -56,7 +135,8 @@ class CleanupConfig(BaseModel):
 class EncryptionConfig(BaseModel):
     enabled: bool
     algorithm: str
-    # 当前主密钥版本；解包时按 file_encryption.key_version 分派，预留轮换能力
+    # 当前写入版本：新 DEK 用该版本主密钥包裹；解包时按 file_encryption.key_version 分派。
+    # keyring 由 Configuration.E2EE_MASTER_KEYS（或旧版 E2EE_MASTER_KEY）提供。
     master_key_version: int
     # OSS 非末块分片最小 100KiB
     min_part_size: int
@@ -151,8 +231,12 @@ class Configuration(BaseSettings):
     JWT_SECRET_KEY: str
     ID_SECRET_SALT: str
     ARTICLE_ENCRYPTION_KEY: str
-    # 云盘文件加密主密钥：用于包裹每个文件的 DEK（服务端托管密钥模型）
-    E2EE_MASTER_KEY: str
+    # 云盘文件加密主密钥 ring：JSON 对象 {"1": "<secret>", "2": "<secret>"}。
+    # 只有当前写入版本（encryption.master_key_version）会用于包裹新 DEK；
+    # 历史版本保留读取能力，轮换流程见 docs/zh/upload-flow.md。
+    E2EE_MASTER_KEYS: str | None = None
+    # 旧版单密钥配置：兼容已有 .env，未配置 E2EE_MASTER_KEYS 时作为 v1
+    E2EE_MASTER_KEY: str | None = None
 
     OSS_ACCESS_KEY_ID: str
     OSS_ACCESS_KEY_SECRET: str
@@ -168,6 +252,23 @@ class Configuration(BaseSettings):
     cleanup: CleanupConfig
     oss: OssConfig
     encryption: EncryptionConfig
+
+    _master_keyring: dict[int, str] = PrivateAttr(default_factory=dict)
+
+    @property
+    def master_keyring(self) -> dict[int, str]:
+        """E2EE 主密钥 ring：``{版本号: 原始密钥}``，启动时已校验当前写入版本存在。"""
+        return dict(self._master_keyring)
+
+    @model_validator(mode="after")
+    def _build_encryption_keyring(self) -> "Configuration":
+        """解析并校验主密钥 ring；缺失当前写入版本时启动直接失败。"""
+        self._master_keyring = build_master_keyring(
+            self.E2EE_MASTER_KEYS,
+            self.E2EE_MASTER_KEY,
+            required_version=self.encryption.master_key_version,
+        )
+        return self
 
     @model_validator(mode="after")
     def _check_encryption_chunk_consistency(self) -> "Configuration":

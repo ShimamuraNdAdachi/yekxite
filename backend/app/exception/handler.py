@@ -18,6 +18,7 @@ from .errors import (
     InternalException,
     FolderNotBelongsToUserException,
     FileNotBelongsToUserException,
+    EncryptionKeyUnavailableException,
 )
 
 ENV = Config.app.environment
@@ -82,6 +83,20 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 async def internal_exception_handler(request: Request, exc: InternalException):
+    return ResultResponse.error(
+        status_code=exc.code,
+        message=exc.message,
+        detail=exc.detail if ENV == DEV else None
+    )
+
+
+async def encryption_key_unavailable_exception_handler(request: Request, exc: EncryptionKeyUnavailableException):
+    """DEK 解包失败：记录 file_id / 版本 / 方案，便于定位是密钥缺失还是数据损坏。"""
+    app_logger.error(
+        "encryption key unavailable: "
+        f"reason={exc.reason} | file_id={exc.file_id} | key_version={exc.key_version} | "
+        f"wrapping_scheme={exc.wrapping_scheme} | detail={exc.detail}"
+    )
     return ResultResponse.error(
         status_code=exc.code,
         message=exc.message,

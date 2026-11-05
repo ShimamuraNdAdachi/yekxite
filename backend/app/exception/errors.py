@@ -263,6 +263,39 @@ class StorageAccessDeniedException(BusinessException):
         self.operation = operation
 
 
+class EncryptionKeyUnavailableException(InternalException):
+    """DEK 无法解包：主密钥版本缺失、密钥不匹配、密文损坏或包裹方案不支持。
+
+    这是服务端密钥配置/数据完整性问题（非客户端输入问题），按 500 返回；
+    detail 携带可诊断上下文（file_id / key_version / wrapping_scheme / reason）。
+    """
+
+    def __init__(
+            self,
+            *,
+            reason: str,
+            key_version: int | None,
+            wrapping_scheme: str | None,
+            file_id: int | None = None,
+            extra: dict | None = None,
+            code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message: str = ENCRYPTION_KEY_UNAVAILABLE_EXCEPTION_MESSAGE,
+    ):
+        detail = {
+            "reason": reason,
+            "file_id": file_id,
+            "key_version": key_version,
+            "wrapping_scheme": wrapping_scheme,
+        }
+        if extra:
+            detail.update(extra)
+        super().__init__(code=code, message=message, detail=detail)
+        self.reason = reason
+        self.key_version = key_version
+        self.wrapping_scheme = wrapping_scheme
+        self.file_id = file_id
+
+
 class FileSizeInvalidException(FileUploadException):
     def __init__(
             self,

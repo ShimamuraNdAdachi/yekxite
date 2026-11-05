@@ -39,7 +39,11 @@ from app.service.storage.storage_service import StorageService
 from app.service.upload.scene_handler import get_scene_handler
 from app.service.upload_task_service import UploadTaskService
 from app.utils.callback import parse_callback_form
-from app.utils.encryption import unwrap_data_key, wrap_data_key
+from app.utils.encryption import (
+    MASTER_KEY_WRAPPING_SCHEME,
+    current_master_key_version,
+    wrap_data_key,
+)
 from app.utils.file import is_valid_filename
 from app.utils.file_size import FileSize
 from app.utils.storage.object_key import ObjectKeyBuilder
@@ -50,10 +54,9 @@ INSTANT_UPLOAD_PROOF_BLOCK_SIZE = Config.upload.instant_upload_proof_block_size
 INSTANT_UPLOAD_PROOF_EXPIRY = Config.upload.instant_upload_proof_expiry
 
 # 加密分片上传参数（前后端必须逐字节一致，见常量定义处注释）
-# 分块大小/批次数在调用处读 Config，避免 import 期固化导致配置校验被绕过
+# 分块大小/批次/密钥版本在调用处读 Config，避免 import 期固化导致配置校验被绕过
 ENCRYPTION_ALGORITHM = Config.encryption.algorithm
-ENCRYPTION_WRAPPING_SCHEME = "server_master_v1"
-ENCRYPTION_KEY_VERSION = Config.encryption.master_key_version
+ENCRYPTION_WRAPPING_SCHEME = MASTER_KEY_WRAPPING_SCHEME
 DEK_BYTES = 32
 CONTENT_NONCE_BYTES = 8
 GCM_TAG_BYTES = 16
@@ -231,13 +234,16 @@ class FileUploadService(GenericService[UploadTask]):
         object_key = ObjectKeyBuilder.build(user_id=user_id, scene=scene)
         oss_upload_id = StorageService.initiate_multipart_upload(object_key)
 
+        # 以创建任务时的写入版本包裹；若任务完成前发生轮换，finalize 会用记录版本解包、
+        # 再按当前写入版本重新包裹（旧 key 在任务完成前必须保留在 keyring 中）。
+        key_version = current_master_key_version()
         task_context = dict(context or {})
         task_context["encryption"] = {
             "algorithm": ENCRYPTION_ALGORITHM,
             "wrapping_scheme": ENCRYPTION_WRAPPING_SCHEME,
-            "key_version": ENCRYPTION_KEY_VERSION,
+            "key_version": key_version,
             # DEK 在任务完成前暂存于任务上下文，完成时转存到 file_encryption 表
-            "wrapped_key": wrap_data_key(raw_key),
+            "wrapped_key": wrap_data_key(raw_key, key_version),
             "chunk_size": chunk_size,
             "chunk_count": chunk_count,
             "content_nonce": content_nonce,
@@ -613,13 +619,20 @@ class FileUploadService(GenericService[UploadTask]):
             info=task.file_info,
             file_hash=None,
         )
+        # 任务创建时记录的版本用于解包；create_for_file 再按当前写入版本重新包裹，
+        # 因此「任务创建后轮换主密钥」也能正确落地，不会写出版本与密文不匹配的记录。
+        raw_key = FileEncryptionService.unwrap_raw(
+            wrapped_key=encryption["wrapped_key"],
+            key_version=encryption["key_version"],
+            wrapping_scheme=encryption["wrapping_scheme"],
+            extra={"task_id": task.id},
+        )
         FileEncryptionService(self.session).create_for_file(
             file_id=file_entity.id,
             owner_user_id=task.user_id,
             algorithm=encryption["algorithm"],
             wrapping_scheme=encryption["wrapping_scheme"],
-            key_version=encryption["key_version"],
-            raw_key=unwrap_data_key(encryption["wrapped_key"]),
+            raw_key=raw_key,
             chunk_size=encryption["chunk_size"],
             chunk_count=encryption["chunk_count"],
             content_nonce=encryption["content_nonce"],

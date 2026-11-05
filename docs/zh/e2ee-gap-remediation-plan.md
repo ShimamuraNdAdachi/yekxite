@@ -384,12 +384,12 @@
 
 **方案**
 
-- [ ] 配置改为 keyring：支持 `E2EE_MASTER_KEYS`（JSON：`{"1": "...", "2": "..."}`）或 `E2EE_MASTER_KEY_1` / `_2` 形式；保留 `E2EE_MASTER_KEY` 作为 v1 兼容回退，避免一次性破坏现有 `.env`。
-- [ ] `encryption.py` 构造 `dict[int, Fernet]`；`wrap_data_key(raw_key, version)` / `unwrap_data_key(token, version)` 显式接收版本；当前写入版本仍由 `encryption.master_key_version` 决定。
-- [ ] `FileEncryptionService.unwrap` 按 `key_version` 选择密钥；未知版本或未知 `wrapping_scheme` 抛领域异常，并记录 file_id/version，不返回裸 500。
-- [ ] 新增 rewrap 脚本/服务：分批读取旧版本记录，用旧密钥解包、当前密钥重新包裹，更新 `wrapped_key` 与 `key_version`；支持 dry-run、批次大小与断点续跑。
-- [ ] 轮换流程：先部署双读（旧+新 key 都在 keyring）→ 运行 rewrap → 验证无旧版本记录 → 再从配置移除旧 key。
-- [ ] 把 `InvalidToken` 映射为明确的业务错误（例如「密钥版本不可用」），并记录足够上下文。
+- [x] 配置改为 keyring：采用 `E2EE_MASTER_KEYS`（JSON：`{"1": "...", "2": "..."}`，D1 已定）；保留 `E2EE_MASTER_KEY` 作为 v1 兼容回退，避免一次性破坏现有 `.env`。
+- [x] `encryption.py` 构造 `dict[int, Fernet]`；`wrap_data_key(raw_key, version)` / `unwrap_data_key(token, version)` 显式接收版本；当前写入版本仍由 `encryption.master_key_version` 决定。
+- [x] `FileEncryptionService.unwrap` 按 `key_version` 选择密钥；未知版本或未知 `wrapping_scheme` 抛领域异常，并记录 file_id/version，不返回裸 500。
+- [x] 新增 rewrap 脚本/服务：分批读取旧版本记录，用旧密钥解包、当前密钥重新包裹，更新 `wrapped_key` 与 `key_version`；支持 dry-run、批次大小与断点续跑。
+- [x] 轮换流程：先部署双读（旧+新 key 都在 keyring）→ 运行 rewrap → 验证无旧版本记录 → 再从配置移除旧 key。
+- [x] 把 `InvalidToken` 映射为明确的业务错误（例如「密钥版本不可用」），并记录足够上下文。
 
 **验收**
 
@@ -691,7 +691,7 @@ WHERE table_name IN ('file', 'upload_task', 'file_encryption')
 
 | # | 问题 | 建议/需要谁决定 |
 |---|---|---|
-| D1 | keyring 配置格式：JSON 单变量还是多个环境变量？ | 后端负责人；建议 JSON 单变量，便于密钥管理服务注入 |
+| D1 | keyring 配置格式：JSON 单变量还是多个环境变量？ | **已定（2026-11-05）**：采用 `E2EE_MASTER_KEYS` 单个 JSON 变量；旧 `E2EE_MASTER_KEY` 作为 v1 兼容回退。与 D1 原建议一致 |
 | D2 | 是否引入 Alembic？本计划建议先用手写 SQL + DDL 守卫测试，Alembic 作为独立技术债 | 后端负责人 |
 | D3 | 下载内存回退上限取值（256MiB / 512MiB / 1GiB）与是否投入 OPFS | 产品 + 前端 |
 | D4 | 50GB 口径：加密路径改为 48.83GiB，还是调整分块大小覆盖 50GiB？ | 产品 + 后端；需同时核实明文 PostObject 的实际上限 |
@@ -791,6 +791,7 @@ WHERE table_name IN ('file', 'upload_task', 'file_encryption')
 |---|---|---|---|---|
 | 2026-10-23 | — | 计划创建 | Draft | — |
 | 2026-11-05 | B0 | 追加相邻任务 8.1（明文 PostObject complete 补偿）并纳入 B0 排期 | 已记录，待实施 | — |
+| 2026-11-05 | B2 | E2EE-01：keyring 版本分派、解密失败领域异常、rewrap 工具与轮换文档 | Done；39 项单测 + 临时库 v1→v2 演练通过 | — |
 |  |  |  |  |  |
 |  |  |  |  |  |
 |  |  |  |  |  |

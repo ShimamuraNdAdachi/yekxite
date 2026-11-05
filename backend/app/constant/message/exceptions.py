@@ -77,3 +77,5 @@ INVALID_PAGINATION_PARAMETERS_EXCEPTION_MESSAGE: Final[str] = "invalid paginatio
 FOLDER_ANCESTRY_INVALID_EXCEPTION_MESSAGE: Final[str] = "folder ancestry is invalid or too deep"
 
 STORAGE_ACCESS_DENIED_EXCEPTION_MESSAGE: Final[str] = "object storage access denied"
+
+ENCRYPTION_KEY_UNAVAILABLE_EXCEPTION_MESSAGE: Final[str] = "file encryption key unavailable"

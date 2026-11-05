@@ -18,6 +18,8 @@ _HANDLERS = [
     (StarletteHTTPException, handler.starlette_http_exception_handler),
     # 业务基类兜底：其余 BusinessException 子类（用户/认证/文章/文件等）经 MRO 命中此处理器
     (errors.BusinessException, handler.business_exception_handler),
+    # 密钥解包失败需要始终返回结构化信封并记录诊断上下文（开发环境同样注册）
+    (errors.EncryptionKeyUnavailableException, handler.encryption_key_unavailable_exception_handler),
     # 需要额外日志/安全告警的领域异常
     (errors.ArticleNotBelongsToUserException, handler.article_not_belongs_to_user_exception_handler),
     (errors.ArticleDeleteFailedException, handler.article_delete_failed_exception_handler),
