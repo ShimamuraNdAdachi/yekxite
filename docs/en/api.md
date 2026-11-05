@@ -272,7 +272,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 ### 2. Create Upload Task
 
 - **Endpoint**: `POST /api/v1/drive/file/upload/task`
-- **Description**: Create a file upload session and obtain an upload ID and direct-upload signature; returns a possession-proof challenge when the content already exists
+- **Description**: Create a file upload session and obtain an encrypted upload task ID and direct-upload signature; returns a possession-proof challenge when the content already exists
 - **Auth**: Requires Bearer Token
 - **Request Body**:
   ```json
@@ -285,7 +285,7 @@ This is a FastAPI-based web application that provides user authentication, artic
   }
   ```
 - **Response**:
-  - No matching content: `200 OK` - `data` is `{ "upload_id": ..., "signature": {...} }`
+  - No matching content: `200 OK` - `data` is `{ "upload_id": "string (encrypted upload task ID)", "signature": {...} }`
   - Matching content: `200 OK` - `data` is `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
   - Failure: `400 Bad Request` - invalid file name, or `file_size` outside `0-50GB`
   - Failure: `403 Forbidden` - `parent_folder_id` does not belong to the current user
@@ -315,7 +315,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Auth**: Requires Bearer Token
 - **Request Body**: same as "Create Upload Task" (`file_hash` is audit-only for encrypted content and never used for dedup; even the reserved `dedup_enabled_for_encrypted` switch falls back to a normal encrypted upload)
 - **Response**:
-  - Success: `200 OK` - `data` is `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
+  - Success: `200 OK` - `data` is `{ "upload_id": "string (encrypted upload task ID)", "signature": { "strategy": "multipart", "multipart": { ... } } }`
   - Failure: `400 Bad Request` - invalid file name / invalid size / encrypted upload disabled server-side (`Config.encryption.enabled=false`)
   - Failure: `403 Forbidden` - `parent_folder_id` does not belong to the current user
 
@@ -324,7 +324,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `POST /api/v1/drive/file/upload/multipart/part-urls`
 - **Description**: Request more presigned part URLs in batches after the first batch is exhausted
 - **Auth**: Requires Bearer Token (task ownership and expiry are checked)
-- **Request Body**: `{ "upload_id": integer, "part_numbers": [integer] }` (at least 1, hard cap 1000)
+- **Request Body**: `{ "upload_id": "string (encrypted upload task ID)", "part_numbers": [integer] }` (at least 1, hard cap 1000)
 - **Response**:
   - Success: `200 OK` - `data` is `{ "parts": [ { "part_number", "url", "method": "PUT", "headers", "expires_at" } ] }`
   - Failure: `400 Bad Request` - batch exceeds `Config.encryption.max_part_url_batch_size`, or a `part_number` is out of range
@@ -335,7 +335,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `POST /api/v1/drive/file/upload/multipart/complete`
 - **Description**: The backend validates completeness against the **authoritative** part sizes from OSS `ListParts`, then completes the multipart upload and persists (idempotent; client-reported part info never drives the decision)
 - **Auth**: Requires Bearer Token
-- **Request Body**: `{ "upload_id": integer }`
+- **Request Body**: `{ "upload_id": "string (encrypted upload task ID)" }`
 - **Response**:
   - Success: `200 OK` - `data` is `{ "file_id": integer|null, "instant": false }` (repeat calls return `file_id: null`)
   - Failure: `400 Bad Request` - missing parts or a length that does not match the encryption layout
@@ -346,7 +346,7 @@ This is a FastAPI-based web application that provides user authentication, artic
 - **Endpoint**: `POST /api/v1/drive/file/upload/multipart/abort`
 - **Description**: Abort the task and clean up already-uploaded OSS parts (idempotent; completed tasks are left alone)
 - **Auth**: Requires Bearer Token
-- **Request Body**: `{ "upload_id": integer }`
+- **Request Body**: `{ "upload_id": "string (encrypted upload task ID)" }`
 - **Response**:
   - Success: `200 OK` - `data` is `{ "aborted": true }`
   - Failure: `403 Forbidden` - task does not belong to the current user / is not a multipart task

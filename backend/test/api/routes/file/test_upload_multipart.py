@@ -46,7 +46,7 @@ from app.schema.response.download_url import DownloadURL
 from app.schema.response.multipart_upload import PartUrl
 from app.service.storage.storage_service import StorageService
 from app.service.upload_task_service import UploadTaskService
-from app.utils.id import encode_id
+from app.utils.id import decode_id, encode_id
 from test.api.routes.file.test_upload import UPLOAD_BASE, _auth
 from test.utils import DEFAULT_CHUNK_SIZE, register_and_login
 
@@ -131,6 +131,11 @@ def _create_task_ok(test_client, token, *, file_size, file_hash="") -> dict:
     return res.json()["data"]
 
 
+def _task_id(data: dict) -> int:
+    """响应里的 upload_id 是加密字符串，查库前必须还原为内部 int。"""
+    return decode_id(data["upload_id"])
+
+
 def _chunk_count(file_size: int) -> int:
     return (file_size + DEFAULT_CHUNK_SIZE - 1) // DEFAULT_CHUNK_SIZE
 
@@ -174,7 +179,7 @@ class TestCreateMultipartTask:
         signature = data["signature"]
         multipart = signature["multipart"]
 
-        assert isinstance(data["upload_id"], int)
+        assert isinstance(data["upload_id"], str)
         assert signature["strategy"] == "multipart"
         assert signature["method"] == "PUT"
         assert multipart["algorithm"] == Config.encryption.algorithm
@@ -288,6 +293,19 @@ class TestIssuePartUrls:
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN, res.json()
 
+    def test_raw_int_upload_id_rejected(self, test_client, oss):
+        """upload_id 只接受加密字符串，裸 int 不得穿透到服务层。"""
+        _, token = register_and_login(test_client)
+        data = _create_task_ok(test_client, token, file_size=1024)
+
+        res = test_client.post(
+            PART_URLS_URL,
+            headers=_auth(token),
+            json={"upload_id": _task_id(data), "part_numbers": [1]},
+        )
+        assert res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, res.json()
+        assert res.json()["success"] is False
+
     def test_part_number_out_of_range(self, test_client, oss):
         _, token = register_and_login(test_client)
         data = _create_task_ok(test_client, token, file_size=DEFAULT_CHUNK_SIZE)  # 1 块
@@ -333,7 +351,7 @@ class TestIssuePartUrls:
         _, token = register_and_login(test_client)
         data = _create_task_ok(test_client, token, file_size=1024)
 
-        task = db_session.get(UploadTask, data["upload_id"])
+        task = db_session.get(UploadTask, _task_id(data))
         task.expired_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db_session.add(task)
         db_session.commit()
@@ -361,7 +379,7 @@ class TestCompleteMultipartUpload:
         db_session.expire_all()
         object_key = data["signature"]["object_key"]
         assert db_session.exec(select(FileEntity).where(FileEntity.uri.endswith(object_key))).first() is None
-        assert db_session.get(UploadTask, data["upload_id"]).status == UploadTaskStatus.PENDING
+        assert db_session.get(UploadTask, _task_id(data)).status == UploadTaskStatus.PENDING
 
     def test_missing_part_rejected(self, test_client, db_session, oss):
         _, token = register_and_login(test_client)
@@ -415,7 +433,7 @@ class TestCompleteMultipartUpload:
         ).first()
         assert share is not None and share.role == DriveFileShareRole.OWNER
 
-        assert db_session.get(UploadTask, data["upload_id"]).status == UploadTaskStatus.COMPLETED
+        assert db_session.get(UploadTask, _task_id(data)).status == UploadTaskStatus.COMPLETED
 
     def test_complete_is_idempotent(self, test_client, db_session, oss):
         _, token = register_and_login(test_client)
@@ -500,7 +518,7 @@ class TestAbortMultipartUpload:
         assert len(oss["abort"]) == 1
 
         db_session.expire_all()
-        assert db_session.get(UploadTask, data["upload_id"]).status == UploadTaskStatus.FAILED
+        assert db_session.get(UploadTask, _task_id(data)).status == UploadTaskStatus.FAILED
 
     def test_abort_after_complete_is_noop(self, test_client, oss):
         _, token = register_and_login(test_client)
@@ -528,11 +546,11 @@ class TestStaleMultipartCleanup:
 
     def _make_expired_task(self, test_client, db_session, token) -> int:
         data = _create_task_ok(test_client, token, file_size=1024)
-        task = db_session.get(UploadTask, data["upload_id"])
+        task = db_session.get(UploadTask, _task_id(data))
         task.expired_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db_session.add(task)
         db_session.commit()
-        return data["upload_id"]
+        return _task_id(data)
 
     def test_aborts_oss_and_marks_expired(self, test_client, db_session, monkeypatch, oss):
         def _record_abort(object_key, upload_id):
@@ -589,7 +607,7 @@ class TestCallbackGuard:
 
         db_session.expire_all()
         assert db_session.exec(select(FileEntity).where(FileEntity.uri.endswith(object_key))).first() is None
-        assert db_session.get(UploadTask, data["upload_id"]).status == UploadTaskStatus.PENDING
+        assert db_session.get(UploadTask, _task_id(data)).status == UploadTaskStatus.PENDING
 
 
 class TestDownloadEncryptionMetadata:

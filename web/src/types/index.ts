@@ -213,7 +213,8 @@ export interface PossessionChallenge {
 
 /** 创建上传任务响应：命中已有内容返回 { challenge }，否则返回 { upload_id, signature } */
 export interface UploadTaskResult {
-  upload_id?: number
+  /** 上传任务加密 ID（hashids 字符串，后端 UploadTask.id） */
+  upload_id?: string
   signature?: UploadSignature
   challenge?: PossessionChallenge
 }

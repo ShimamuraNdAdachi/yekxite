@@ -201,7 +201,7 @@ describe('uploadChunkedEncrypted', () => {
   function deps(overrides: Partial<Parameters<typeof uploadChunkedEncrypted>[0]> = {}) {
     return {
       file: makeFile(),
-      uploadId: 7,
+      uploadId: '7',
       multipart: multipart(),
       requestPartUrls: vi.fn().mockResolvedValue([partUrl(3)]),
       complete: vi.fn().mockResolvedValue(undefined),
@@ -236,7 +236,7 @@ describe('uploadChunkedEncrypted', () => {
     expect((firstInit as RequestInit).method).toBe('PUT')
     expect((firstInit as RequestInit).headers).toEqual({ 'x-oss-forbid-overwrite': 'true' })
 
-    expect(params.complete).toHaveBeenCalledWith(7)
+    expect(params.complete).toHaveBeenCalledWith('7')
     expect(params.abort).not.toHaveBeenCalled()
   })
 
@@ -272,7 +272,7 @@ describe('uploadChunkedEncrypted', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5)
     expect(requestPartUrls).toHaveBeenNthCalledWith(1, [3, 4])
     expect(requestPartUrls).toHaveBeenNthCalledWith(2, [5])
-    expect(params.complete).toHaveBeenCalledWith(7)
+    expect(params.complete).toHaveBeenCalledWith('7')
   })
 
   it('进度回调单调递增且最终为 100%', async () => {
@@ -302,7 +302,7 @@ describe('uploadChunkedEncrypted', () => {
     await expect(uploadChunkedEncrypted(params)).rejects.toMatchObject({ status: 403 })
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(params.abort).toHaveBeenCalledWith(7)
+    expect(params.abort).toHaveBeenCalledWith('7')
     expect(params.complete).not.toHaveBeenCalled()
   })
 
@@ -311,7 +311,7 @@ describe('uploadChunkedEncrypted', () => {
     const params = deps({ requestPartUrls: vi.fn().mockResolvedValue([]) })
 
     await expect(uploadChunkedEncrypted(params)).rejects.toThrow('分片地址缺失')
-    expect(params.abort).toHaveBeenCalledWith(7)
+    expect(params.abort).toHaveBeenCalledWith('7')
     expect(params.complete).not.toHaveBeenCalled()
   })
 

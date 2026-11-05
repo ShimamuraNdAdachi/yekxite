@@ -29,6 +29,7 @@ from app.schema.request.multipart_complete_request import MultipartCompleteReque
 from app.schema.request.multipart_part_urls_request import MultipartPartUrlsRequest
 from app.schema.request.possession_proof_request import PossessionProofRequest
 from app.schema.response.result_response import ResultResponse
+from app.schema.response.upload_task_created import UploadTaskCreated
 from app.service.drive_file_upload_service import DriveFileUploadService
 
 router = APIRouter(prefix=f"/{FILE_UPLOAD_URL}", tags=["upload"])
@@ -80,9 +81,9 @@ def create_upload_task(
     if challenge is not None:
         return ResultResponse.ok(message=INSTANT_UPLOAD_CHALLENGE_ISSUED, data={"challenge": challenge})
 
-    return ResultResponse.ok(
+    return ResultResponse.from_pydantic_object(
         message=CREATE_UPLOAD_TASK_SUCCESS,
-        data={"upload_id": task.id, "signature": signature},
+        data=UploadTaskCreated(upload_id=task.id, signature=signature),
     )
 
 
@@ -124,9 +125,9 @@ def create_multipart_upload_task(
         # 也不能让加密上传复用明文对象（静默加密降级）。
         raise FileUploadException(detail="instant upload is not supported for encrypted uploads")
 
-    return ResultResponse.ok(
+    return ResultResponse.from_pydantic_object(
         message=CREATE_MULTIPART_UPLOAD_TASK_SUCCESS,
-        data={"upload_id": task.id, "signature": signature},
+        data=UploadTaskCreated(upload_id=task.id, signature=signature),
     )
 
 

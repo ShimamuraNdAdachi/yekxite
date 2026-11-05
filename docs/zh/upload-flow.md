@@ -19,6 +19,7 @@
 - 抽样块大小 / 挑战过期 / 限流参数见 `Config.upload.instant_upload_proof_*`；挑战与限流为进程内存态
 - 文件字节不经过后端，客户端直传 OSS；后端仅通过 STS 临时凭证签发上传签名
 - 上传会话（`UploadTask`）持久化到数据库，会记录 2 小时过期时间（`Config.upload.default_file_upload_session_expiry`）；明文路径的 `handle_callback` 仍不校验 `expired_at`，但**加密分片路径会强制校验**（`part-urls`/`complete` 均拒绝过期任务），并由 `clean_up_stale_multipart_uploads_tasks` 定时清理超时未完成的分片（`Config.cleanup.stale_multipart_clean_up_time`）
+- 上传任务 id（`upload_id`）在 API 边界统一使用 hashids 加密字符串（入参 `SecretID`、出参 `SecretIDOut`），仅接受加密字符串、拒绝裸 int；service 与数据库内部仍为自增 int，明文与加密分片路径一致
 - 明文文件**整体直传**（不做分片），`Config.upload.chunk.*` 的分片大小/最大文件对明文路径仍是历史遗留配置；加密上传则按 `default_chunk_size` 分块并对接 OSS Multipart Upload
 - 前端会调用 `/upload/config` 做上传前预校验（大小上限 / 类型黑名单，配置获取失败时跳过，最终准入仍由后端判定）
 - 下载链接由 OSS 预签名生成（`GET /drive/file/download-url`），bucket 以数据库 `FileEntity.uri` 解析为准；上传 bucket 来自 env `OSS_BUCKET`

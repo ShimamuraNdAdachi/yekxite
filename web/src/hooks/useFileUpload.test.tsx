@@ -162,7 +162,7 @@ describe('useFileUpload', () => {
     createUploadTask.mockResolvedValue({
       success: true,
       data: {
-        upload_id: 1,
+        upload_id: '1',
         signature: {
           upload_url: 'https://oss',
           method: 'POST',
@@ -239,7 +239,7 @@ describe('useFileUpload（加密上传）', () => {
     return {
       success: true,
       data: {
-        upload_id: 5,
+        upload_id: '5',
         signature: {
           upload_url: 'https://oss',
           method: 'PUT',
@@ -287,14 +287,14 @@ describe('useFileUpload（加密上传）', () => {
     const params = chunkedUpload.mock.calls[0][0]
 
     const parts = await params.requestPartUrls([3])
-    expect(getPartUrls).toHaveBeenCalledWith({ upload_id: 5, part_numbers: [3] })
+    expect(getPartUrls).toHaveBeenCalledWith({ upload_id: '5', part_numbers: [3] })
     expect(parts).toHaveLength(1)
 
-    await params.complete(5)
-    expect(completeMultipartUpload).toHaveBeenCalledWith({ upload_id: 5 })
+    await params.complete('5')
+    expect(completeMultipartUpload).toHaveBeenCalledWith({ upload_id: '5' })
 
-    await params.abort(5)
-    expect(abortMultipartUpload).toHaveBeenCalledWith({ upload_id: 5 })
+    await params.abort('5')
+    expect(abortMultipartUpload).toHaveBeenCalledWith({ upload_id: '5' })
   })
 
   it('申请分片地址失败时抛出可读错误（不静默）', async () => {
@@ -316,11 +316,11 @@ describe('useFileUpload（加密上传）', () => {
     await waitFor(() => expect(chunkedUpload).toHaveBeenCalledTimes(1))
     const params = chunkedUpload.mock.calls[0][0]
 
-    await expect(params.complete(5)).rejects.toThrow('分片校验失败')
+    await expect(params.complete('5')).rejects.toThrow('分片校验失败')
   })
 
   it('服务端未返回加密分片参数时报错且不刷新目录', async () => {
-    createEncryptedUploadTask.mockResolvedValue({ success: true, data: { upload_id: 5 } })
+    createEncryptedUploadTask.mockResolvedValue({ success: true, data: { upload_id: '5' } })
 
     await clickUpload(true)
 

@@ -3,7 +3,7 @@
  *
  * 文件通过 OSS 直传上传（STS 临时凭证），后端仅签发上传签名：
  * 1. 获取上传配置（大小上限、允许类型等），用于上传前预校验
- * 2. 创建上传任务（注册文件元信息，返回 upload_id + OSS 直传签名；若秒传命中则返回持有证明挑战）
+ * 2. 创建上传任务（注册文件元信息，返回 upload_id（加密 ID）+ OSS 直传签名；若秒传命中则返回持有证明挑战）
  * 3. 客户端凭签名直传 OSS（文件字节不经过后端）
  * 4. OSS 回调后端落地 FileEntity + DriveFile
  */
@@ -38,7 +38,7 @@ export function loadUploadConfig(): Promise<UploadConfig | null> {
 }
 
 export const fileApi = {
-  /** 创建上传任务，返回 upload_id + OSS 直传签名；命中已有内容时返回持有证明挑战 */
+  /** 创建上传任务，返回 upload_id（加密 ID）+ OSS 直传签名；命中已有内容时返回持有证明挑战 */
   createUploadTask: (data: FileUploadBasicData) =>
     client
       .post<ApiResponse<UploadTaskResult>>('/drive/file/upload/task', data)
@@ -57,13 +57,13 @@ export const fileApi = {
       .then((r) => r.data),
 
   /** 按批申请分片上传地址 */
-  getPartUrls: (data: { upload_id: number; part_numbers: number[] }) =>
+  getPartUrls: (data: { upload_id: string; part_numbers: number[] }) =>
     client
       .post<ApiResponse<{ parts: PartUrl[] }>>('/drive/file/upload/multipart/part-urls', data)
       .then((r) => r.data),
 
   /** 通知后端校验并合并分片（幂等） */
-  completeMultipartUpload: (data: { upload_id: number }) =>
+  completeMultipartUpload: (data: { upload_id: string }) =>
     client
       .post<ApiResponse<{ file_id?: number | null; instant: boolean }>>(
         '/drive/file/upload/multipart/complete',
@@ -72,7 +72,7 @@ export const fileApi = {
       .then((r) => r.data),
 
   /** 中止分片上传并清理 OSS 已上传分片（幂等） */
-  abortMultipartUpload: (data: { upload_id: number }) =>
+  abortMultipartUpload: (data: { upload_id: string }) =>
     client
       .post<ApiResponse<{ aborted: boolean }>>('/drive/file/upload/multipart/abort', data)
       .then((r) => r.data),

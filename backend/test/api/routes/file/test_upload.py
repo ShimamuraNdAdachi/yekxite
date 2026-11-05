@@ -19,6 +19,7 @@ from app.schema.response.upload_signature import UploadSignature
 from app.service.storage.storage_service import StorageService
 from app.entity.persistent.file import FileEntity
 from app.enum.storage_type import StorageType
+from app.utils.id import decode_id
 from test.utils import register_and_login
 
 UPLOAD_BASE = f"/{API_URL}/{V1_URL}/{DRIVE_URL}/{FILE_URL}/{FILE_UPLOAD_URL}"
@@ -77,7 +78,8 @@ class TestCreateUploadTask:
         )
         assert res.status_code == status.HTTP_200_OK, res.json()
         data = res.json()["data"]
-        assert isinstance(data["upload_id"], int)
+        assert isinstance(data["upload_id"], str)
+        assert decode_id(data["upload_id"]) is not None
         assert data["signature"]["object_key"]
 
     def test_create_task_invalid_filename(self, test_client, monkeypatch):

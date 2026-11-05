@@ -20,6 +20,7 @@ from app.enum.drive_file_share_role import DriveFileShareRole
 from app.enum.upload_task_status import UploadTaskStatus
 from app.repository import rate_limiter as rate_limiter_module
 from app.service.storage.storage_service import StorageService
+from app.utils.id import decode_id
 from test.api.routes.file.test_upload import (
     UPLOAD_BASE,
     _auth,
@@ -75,7 +76,8 @@ def _register_task(test_client, token, monkeypatch, *, file_hash, file_size, fil
     )
     assert res.status_code == status.HTTP_200_OK, res.json()
     data = res.json()["data"]
-    return data["signature"]["object_key"], data["upload_id"]
+    # 响应中的 upload_id 是加密字符串，这里返回可查库的内部 int
+    return data["signature"]["object_key"], decode_id(data["upload_id"])
 
 
 def _post_callback(test_client, object_key: str, size: int, extra: dict | None = None):

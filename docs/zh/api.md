@@ -250,7 +250,7 @@
 
 ### 2. 创建上传任务
 - **接口**: `POST /api/v1/drive/file/upload/task`
-- **描述**: 创建文件上传会话，返回上传ID与直传签名；命中已有内容时返回持有证明挑战
+- **描述**: 创建文件上传会话，返回上传任务加密ID与直传签名；命中已有内容时返回持有证明挑战
 - **认证**: 需要 Bearer Token
 - **请求参数**:
   ```json
@@ -263,7 +263,7 @@
   }
   ```
 - **响应**:
-  - 未命中已有内容: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": {...} }`
+  - 未命中已有内容: `200 OK` - `data` 为 `{ "upload_id": "string (上传任务加密ID)", "signature": {...} }`
   - 命中已有内容: `200 OK` - `data` 为 `{ "challenge": { "challenge_token", "offset", "length", "algorithm", "expires_at" } }`
   - 失败: `400 Bad Request` - 文件名非法或 `file_size` 超出 `0-50GB`
   - 失败: `403 Forbidden` - `parent_folder_id` 不属于当前用户
@@ -291,7 +291,7 @@
 - **认证**: 需要 Bearer Token
 - **请求参数**: 同「创建上传任务」（`file_hash` 对加密内容仅作审计，不参与去重；即使预留开关 `dedup_enabled_for_encrypted` 开启也会回退为正常加密上传）
 - **响应**:
-  - 成功: `200 OK` - `data` 为 `{ "upload_id": ..., "signature": { "strategy": "multipart", "multipart": { ... } } }`
+  - 成功: `200 OK` - `data` 为 `{ "upload_id": "string (上传任务加密ID)", "signature": { "strategy": "multipart", "multipart": { ... } } }`
   - 失败: `400 Bad Request` - 文件名非法 / 大小非法 / 服务端未开启加密上传（`Config.encryption.enabled=false`）
   - 失败: `403 Forbidden` - `parent_folder_id` 不属于当前用户
 
@@ -299,7 +299,7 @@
 - **接口**: `POST /api/v1/drive/file/upload/multipart/part-urls`
 - **描述**: 首批地址用尽后按批申请分片预签名 URL
 - **认证**: 需要 Bearer Token（同时校验任务归属与未过期）
-- **请求参数**: `{ "upload_id": integer, "part_numbers": [integer] }`（1 个起，硬上限 1000）
+- **请求参数**: `{ "upload_id": "string (上传任务加密ID)", "part_numbers": [integer] }`（1 个起，硬上限 1000）
 - **响应**:
   - 成功: `200 OK` - `data` 为 `{ "parts": [ { "part_number", "url", "method": "PUT", "headers", "expires_at" } ] }`
   - 失败: `400 Bad Request` - 批次超过 `Config.encryption.max_part_url_batch_size` 或 `part_number` 越界
@@ -309,7 +309,7 @@
 - **接口**: `POST /api/v1/drive/file/upload/multipart/complete`
 - **描述**: 后端以 OSS `ListParts` 的**权威**分片大小为准确认完整性后合并分片并落地（幂等；客户端上报的分片信息不参与决策）
 - **认证**: 需要 Bearer Token
-- **请求参数**: `{ "upload_id": integer }`
+- **请求参数**: `{ "upload_id": "string (上传任务加密ID)" }`
 - **响应**:
   - 成功: `200 OK` - `data` 为 `{ "file_id": integer|null, "instant": false }`（重复调用返回 `file_id: null`）
   - 失败: `400 Bad Request` - 分片缺失或长度不符合加密布局
@@ -319,7 +319,7 @@
 - **接口**: `POST /api/v1/drive/file/upload/multipart/abort`
 - **描述**: 中止任务并清理 OSS 已上传分片（幂等；已完成的任务不做处理）
 - **认证**: 需要 Bearer Token
-- **请求参数**: `{ "upload_id": integer }`
+- **请求参数**: `{ "upload_id": "string (上传任务加密ID)" }`
 - **响应**:
   - 成功: `200 OK` - `data` 为 `{ "aborted": true }`
   - 失败: `403 Forbidden` - 任务不属于当前用户 / 非分片任务

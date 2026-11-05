@@ -152,15 +152,15 @@ export async function uploadToOss(signature: UploadSignature, file: Blob): Promi
 /** 加密分片上传所需的外部依赖（由调用方接上 API 层，便于测试注入） */
 export interface ChunkedEncryptUploadParams {
   file: File
-  /** 上传任务 id（后端 UploadTask.id） */
-  uploadId: number
+  /** 上传任务加密 ID（后端 UploadTask.id 的 hashids 字符串） */
+  uploadId: string
   multipart: MultipartUploadInfo
   /** 申请一批分片上传地址（超出首批时调用） */
   requestPartUrls: (partNumbers: number[]) => Promise<PartUrl[]>
   /** 全部分片上传完成后通知后端校验并落地 */
-  complete: (uploadId: number) => Promise<void>
+  complete: (uploadId: string) => Promise<void>
   /** 失败时中止上传并清理 OSS 已上传分片（best-effort） */
-  abort: (uploadId: number) => Promise<void>
+  abort: (uploadId: string) => Promise<void>
   onProgress?: (uploadedBytes: number, totalBytes: number) => void
 }
 
