@@ -2,7 +2,7 @@
 
 > **文档状态**：Draft（待评审）
 > **创建日期**：2026-10-23
-> **最后更新**：2026-10-23
+> **最后更新**：2026-11-05
 > **适用分支**：`feat/drive-e2ee-upload`
 > **核实基准**：`551080c`（2026-10-23）
 > **关联文档**：[上传流程](upload-flow.md) · [API 文档](api.md) · [架构](architecture.md) · [前端问题清单](frontend-issues.md)
@@ -80,6 +80,9 @@
 | E2EE-15 | Low | 先 `InitiateMultipartUpload` 再落任务行，失败会留孤儿 | `service/file_upload_service.py:231-260` | B3 |
 | E2EE-16 | Low | 无取消按钮 / `AbortController` / 页面离开 abort | `web/src/utils/file.ts:206-234`、`web/src/pages/DrivePage.tsx:200-209` | B3 |
 | E2EE-17 | Low | API/流程文档与实现不一致 | `docs/zh/api.md:238,302,449`、`docs/en/api.md:258,327,483` | B3 |
+| **8.1** | Medium（相邻） | 明文 PostObject 回调失败后无 `complete` 补偿 | `service/file_upload_service.py:545-575`、`web/src/utils/file.ts:89,146`、`scheduled_task/tasks.py:15-39` | B0 |
+
+> 8.1 是明文 PostObject 路径的相邻任务，不是 E2EE 缺口，不计入上文的 17 处统计；放在本表末尾仅为纳入统一排期。详见 8.1 节。
 
 ---
 
@@ -89,12 +92,21 @@
 
 | 批次 | 目标 | 包含 | 退出标准 | 粗略估算 |
 |---|---|---|---|---|
-| **B0 可靠性** | 长耗时上传/下载与 `complete` 可恢复 | E2EE-02、03、04、09 | 降低预签名 TTL 后仍能完成大文件上传/下载；`complete` 故障注入后可重试；不再出现 `NoSuchUpload` 500 | 4–6 人日 |
+| **B0 可靠性** | 长耗时上传/下载与 `complete` 可恢复（含明文补偿） | E2EE-02、03、04、09、8.1 | 降低预签名 TTL 后仍能完成大文件上传/下载；`complete` 故障注入后可重试；不再出现 `NoSuchUpload` 500；明文回调失败的 203 上传可经 `complete` 补偿落库 | 5–7 人日 |
 | **B1 容量与迁移** | PostgreSQL 能真正承载大文件，配置边界一致 | E2EE-05、07、08、14 | PG 上 3GB 记录可写入；加密上限与文档一致；下载回退有内存上限；非法配置启动失败 | 3–5 人日 |
 | **B2 密钥生命周期** | 主密钥可轮换、可恢复，任务上下文不残留第二份 DEK | E2EE-01、06、10、12 | v1→v2 轮换演练通过；旧文件可下载；完成后 context 无 wrapped DEK；关闭开关能拦住已建任务 | 4–6 人日 |
 | **B3 体验与一致性** | 取消、HTTPS 前置条件、配置重试、文档对齐 | E2EE-11、13、15、16、17 | 取消可用；非安全上下文有明确提示；配置接口失败可重试；文档无矛盾 | 2–3 人日 |
 
 > 估算仅供排期参考，未包含评审、联调与真实 50GB 环境验证。批次按依赖排序，不严格按严重度。
+
+**实现顺序**
+
+批次给出的是范围，实际实施按下列顺序推进；同一批次内先做被依赖项，`8.1` 排在 `E2EE-04` 之后以复用其清理任务与状态机改造。
+
+- **B0**：E2EE-02 → E2EE-03 → E2EE-04 → **8.1** → E2EE-09
+- **B1**：E2EE-05 → E2EE-14 → E2EE-08 → E2EE-07
+- **B2**：E2EE-01 → E2EE-06 → E2EE-10 → E2EE-12
+- **B3**：E2EE-11 → E2EE-13 → E2EE-15 → E2EE-16 → E2EE-17
 
 ---
 
@@ -723,6 +735,38 @@ WHERE table_name IN ('file', 'upload_task', 'file_encryption')
 - 没有真正的用户公钥 E2EE：`user_pubkey_v1` 只是未来接缝。
 - 列表不单独返回加密标记：`download-url` 的 `encryption` 字段已足够。
 
+### 8.1 相邻任务：明文 PostObject 的 complete 补偿（非 E2EE 缺口）
+
+> 以下判断基于 2026-11-05 的 HEAD（`485d60b`；`551080c` 之后仅新增本文档提交，代码未变）。
+
+**为什么记录在这里**
+
+- **不是重复任务**：第 3 节的 17 处缺口没有覆盖明文 PostObject 路径。E2EE-03 只处理**加密分片**的 `complete` 崩溃恢复（`file_upload_service.py:459-464` → `finalize_encrypted`）；E2EE-09 只处理加密路径前端 `complete` 失败后的 abort/重试；E2EE-04 的清理只扫描 `multipart` 任务。
+- **不属于 E2EE 设计承诺**：它发生在明文表单直传路径，因此不占用 `E2EE-xx` 编号，也不计入 17 处缺口统计与 12 条审计 backlog；第 3 节表中以 `8.1` 单独标注（Medium（相邻）），仅用于统一排期。
+- **与 E2EE-03 同源**：两者都在回答「完成动作失败后如何恢复」，只是触发面一个在加密分片、一个在表单直传。按第 4.1 节的实现顺序，`8.1` 排在 `E2EE-04` 之后、`E2EE-09` 之前。
+
+**现状**
+
+- 明文 PostObject 依赖 OSS 回调落库（`file_upload_service.py:545-575`）。OSS 在「上传成功、回调失败」时返回 **203**，前端已把 203 判为失败（`web/src/utils/file.ts:89,146`）；此时对象已存在于 OSS，但 `UploadTask` 仍是 `PENDING`。
+- 没有任何补偿入口：用户重传会留下孤儿对象与卡住的任务；任务只能等 2 小时过期，而清理任务目前只处理 `multipart` 任务（`scheduled_task/tasks.py:15-39`），明文 `PENDING` 任务会永久滞留。
+- 回调与新增的 complete 入口都需要 `finalize`，但当前 `mark_completed` 是无条件写入（`service/upload_task_service.py:45-49`）、`complete_upload` 不去重（`service/file_service.py:20-40`）、场景处理器直接建 `DriveFile`（`service/upload/drive_scene.py:21-31`），并发下会重复落库。
+
+**方案要点**
+
+- [ ] 新增 `POST /drive/file/upload/complete`：请求体仅 `upload_id`（建议用 `SecretID`），做归属校验、状态机校验，再用 `HeadObject` 确认对象存在且 `Content-Length == task.file_size` 后 `finalize`。该校验不可省——否则客户端不上传、直接调 complete 就能拿到文件记录。
+- [ ] 把回调与 complete 收敛到同一个 `finalize_pending(task)`：用条件更新 `PENDING → COMPLETED`（rowcount 判定单赢家），失败方返回幂等结果，避免重复 `FileEntity` / `DriveFile`。
+- [ ] 过期语义与回调对齐：明文 `handle_callback` 目前不校验 `expired_at`（`upload-flow.md:21`），complete 若校验会产生同一任务两种行为；建议统一为校验，并在文档写明。
+- [ ] 扩展清理任务覆盖明文过期任务；清理前先 `HeadObject` 对账——对象存在则 finalize，不存在才 `mark_expired`。否则把已上传对象标成 `EXPIRED` 后，迟到的回调会命中「非 PENDING → 幂等返回」，OSS 收到 200、前端显示成功，但 DB 没有记录。
+- [ ] 前端仅在 PostObject 返回 203 时调用 complete；200 时回调已同步完成落库，无需再调，避免无谓请求。
+- [ ] 顺带修正 `docs/zh/upload-flow.md:44` 的表述：现有「表单回调只对 PostObject 触发，不适用于 `CompleteMultipartUpload`」容易被读成 OSS 不支持分片回调；应改为「本项目未启用分片回调，落地由 `/multipart/complete` 同步完成」。
+
+**验收**
+
+- 模拟回调失败（5xx/超时）后调用 complete 能完成落库，且只产生一条 `FileEntity` / `DriveFile`。
+- 不上传直接调用 complete 被 `HeadObject` 拒绝。
+- 回调与 complete 并发时只有一方执行 finalize，另一方幂等返回。
+- 过期明文任务在清理任务中被正确对账或回收，不出现「对象在、记录丢」。
+
 ---
 
 ## 9. 完成定义（DoD）
@@ -746,6 +790,7 @@ WHERE table_name IN ('file', 'upload_task', 'file_encryption')
 | 日期 | 批次 | 工作项 | 结果 | PR / commit |
 |---|---|---|---|---|
 | 2026-10-23 | — | 计划创建 | Draft | — |
+| 2026-11-05 | B0 | 追加相邻任务 8.1（明文 PostObject complete 补偿）并纳入 B0 排期 | 已记录，待实施 | — |
 |  |  |  |  |  |
 |  |  |  |  |  |
 |  |  |  |  |  |
