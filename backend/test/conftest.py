@@ -15,6 +15,10 @@ os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
 _TEST_ENV = {
     "ARTICLE_ENCRYPTION_KEY": "test-only-article-encryption-key",
     "E2EE_MASTER_KEY": "test-only-e2ee-master-key",
+    # E2EE keyring 与写版本显式固定为 v1：本机 .env 可能处于轮换中（keyring 含 v2、
+    # ENCRYPTION__MASTER_KEY_VERSION=2），测试不能随本地轮换状态变化。
+    "E2EE_MASTER_KEYS": '{"1": "test-only-e2ee-master-key"}',
+    "ENCRYPTION__MASTER_KEY_VERSION": "1",
     # 长度 >= 32 字节：PyJWT 对 HS256 会警告短密钥（InsecureKeyLengthWarning）
     "JWT_SECRET_KEY": "test-only-jwt-secret-key-at-least-32-bytes-long",
     "ID_SECRET_SALT": "test-only-id-salt",

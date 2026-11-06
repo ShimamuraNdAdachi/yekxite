@@ -57,6 +57,8 @@ cleanup:
 encryption:
   enabled: true                      # 加密上传总开关；false 时仅保留明文表单上传
   algorithm: AES-256-GCM-CHUNKED
+  # 当前写入版本默认值；轮换环境推荐用 ENCRYPTION__MASTER_KEY_VERSION 按环境覆盖，
+  # 避免一份 config.yml 强迫所有环境同时切版本。启动时该版本必须存在于 E2EE keyring。
   master_key_version: 1
   min_part_size: 102400              # 100KiB，OSS 非末块分片下限
   default_chunk_size: 5242880        # 必须与 upload.chunk.default_chunk_size 一致，且 >= min_part_size

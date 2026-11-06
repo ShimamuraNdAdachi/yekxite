@@ -52,14 +52,28 @@ The master key is a versioned keyring rather than a single fixed value:
 
 - `E2EE_MASTER_KEYS` (`.env`): a JSON object such as `{"1": "<secret>", "2": "<secret>"}` mapping version numbers to raw secrets (the server derives a Fernet key via SHA-256).
 - `E2EE_MASTER_KEY` (legacy): compatibility fallback. It is v1 when `E2EE_MASTER_KEYS` is absent; if the JSON ring has no v1 it is also backfilled as v1 (so a rolling rotation can add the new version first). If both declare v1 with different values, `E2EE_MASTER_KEYS` wins and a warning is emitted.
-- `encryption.master_key_version` (`config.yml`): the **current write version**; every new DEK is wrapped with it. Startup fails if that version is missing from the keyring.
+- **Current write version**: defaults to `encryption.master_key_version` in `config.yml` (repository default `1`); a deployment can override it with `ENCRYPTION__MASTER_KEY_VERSION`. Precedence is environment variable > `backend/.env` > `config.yml`. Every new DEK is wrapped with this version, and startup fails if it is missing from the keyring.
 - Reads dispatch by `file_encryption.key_version`, so old records stay decryptable while new files use the current version. `file_encryption.wrapping_scheme` currently supports only `server_master_v1`.
 - Unwrap failures (missing version / wrong key / corrupted ciphertext / unknown scheme) return a structured 500 `file encryption key unavailable` whose detail carries `reason` / `file_id` / `key_version` / `wrapping_scheme`, and are written to `app.log` — no more opaque raw 500.
 - An upload task records the `key_version` used at creation in `UploadTask.context`; on `complete` the backend unwraps with that version and **re-wraps with the current write version** before writing `file_encryption`. A rotation between task creation and completion therefore still lands correctly, but the old key must remain until in-flight tasks finish.
 
+**Recommended layout**: keep `config.yml` at a bootable default and override the write version per environment, so one `config.yml` does not force every environment to rotate together.
+
+```yaml
+# backend/config.yml (committed)
+encryption:
+  master_key_version: 1
+```
+
+```dotenv
+# A rotated environment (backend/.env or deployment env)
+E2EE_MASTER_KEYS={"1": "<secret1>", "2": "<secret2>"}
+ENCRYPTION__MASTER_KEY_VERSION=2
+```
+
 **Rotation steps** (v1 → v2):
 
-1. Back up the current keyring; keep both v1 and v2 in `E2EE_MASTER_KEYS` and set `encryption.master_key_version` to `2`, then roll out the backend (dual-read, new writes on v2).
+1. Back up the current keyring; keep both v1 and v2 in `E2EE_MASTER_KEYS` and set `ENCRYPTION__MASTER_KEY_VERSION` to `2` in that environment's deployment config (a single-environment setup may edit `config.yml` instead), then roll out the backend (dual-read, new writes on v2).
 2. Rehearse: `cd backend && uv run python rewrap_dek.py --dry-run` and confirm every old record unwraps (`failed` is 0).
 3. Migrate: `uv run python rewrap_dek.py --batch-size 500` (optionally `--source-version 1` to migrate one version, `--limit` for a canary). The script pages by primary-key keyset and commits per batch, so re-running after an interruption resumes; it exits with code 1 if any record failed, leaving those rows untouched for the next run.
 4. Verify: a second `--dry-run` should scan 0 old-version rows, or check `SELECT key_version, count(*) FROM file_encryption GROUP BY key_version` directly.

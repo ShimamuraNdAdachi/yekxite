@@ -52,14 +52,28 @@
 
 - `E2EE_MASTER_KEYS`（`.env`）：JSON 对象，形如 `{"1": "<secret>", "2": "<secret>"}`，键是版本号，值是原始密钥（服务端用 SHA-256 派生 Fernet key）。
 - `E2EE_MASTER_KEY`（旧变量）：兼容回退。未配置 `E2EE_MASTER_KEYS` 时作为 v1；已配置但 JSON 中没有 v1 时，也会自动补为 v1（便于「只新增新版本、暂留旧变量」的滚动轮换）。两者都声明 v1 且值不同时以 `E2EE_MASTER_KEYS` 为准并告警。
-- `encryption.master_key_version`（`config.yml`）：**当前写入版本**，新 DEK 一律用它包裹；启动时若该版本不在 keyring 中，应用直接启动失败。
+- **当前写入版本**：默认取 `config.yml` 的 `encryption.master_key_version`（仓库默认 `1`）；部署环境可用环境变量 `ENCRYPTION__MASTER_KEY_VERSION` 覆盖。优先级为「环境变量 > `backend/.env` > `config.yml`」。新 DEK 一律用它包裹；启动时若该版本不在 keyring 中，应用直接启动失败。
 - 读取时按 `file_encryption.key_version` 分派：旧版本记录用旧 key 解包，新文件用当前版本包裹。`file_encryption.wrapping_scheme` 目前只支持 `server_master_v1`。
 - 解包失败（版本缺失 / 密钥不匹配 / 密文损坏 / 未知 scheme）返回 500 `file encryption key unavailable`，detail 携带 `reason` / `file_id` / `key_version` / `wrapping_scheme`，并写入 `app.log`，不再是不可诊断的裸 500。
 - 上传任务在 `UploadTask.context` 中记录创建时的 `key_version`；`complete` 时先用该版本解包，再按**当前写入版本**重新包裹写入 `file_encryption`。因此任务创建后发生轮换也能正确落地，但旧 key 必须保留到在途任务结束。
 
+**推荐配置形态**：`config.yml` 只保留默认可启动的写版本，轮换状态按环境用环境变量覆盖，避免一份 `config.yml` 强迫所有环境同时切版本。
+
+```yaml
+# backend/config.yml（提交进 Git）
+encryption:
+  master_key_version: 1
+```
+
+```dotenv
+# 已轮换环境（backend/.env 或部署环境变量）
+E2EE_MASTER_KEYS={"1": "<secret1>", "2": "<secret2>"}
+ENCRYPTION__MASTER_KEY_VERSION=2
+```
+
 **轮换步骤**（v1 → v2 为例）：
 
-1. 备份当前 keyring；在 `E2EE_MASTER_KEYS` 中同时保留 v1 与 v2，并把 `encryption.master_key_version` 调为 `2`，滚动发布后端（此时双读、新写入走 v2）。
+1. 备份当前 keyring；在 `E2EE_MASTER_KEYS` 中同时保留 v1 与 v2，并在该环境的部署配置里把 `ENCRYPTION__MASTER_KEY_VERSION` 设为 `2`（单环境也可直接改 `config.yml`），滚动发布后端（此时双读、新写入走 v2）。
 2. 演练：`cd backend && uv run python rewrap_dek.py --dry-run`，确认所有旧记录都能解包（`failed` 为 0）。
 3. 迁移：`uv run python rewrap_dek.py --batch-size 500`（可加 `--source-version 1` 只迁移指定版本、`--limit` 做灰度）。脚本按主键 keyset 分批、每批独立提交，中断后重复执行即续跑；有失败记录时退出码为 1，失败行保持原样并在下次运行重试。
 4. 验证：再次 `--dry-run` 应扫描到 0 条旧版本；也可直接查 `SELECT key_version, count(*) FROM file_encryption GROUP BY key_version`。

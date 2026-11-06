@@ -48,7 +48,7 @@
 - 文件字节不经过后端，客户端直传 OSS；后端仅用 STS 临时凭证签发上传签名
 - 上传会话 `UploadTask` 持久化到 DB，记录 2 小时过期时间；明文回调仍只记录不强制，加密分片路径已强制校验并由 `clean_up_stale_multipart_uploads_tasks` 定时清理
 - 明文文件整体直传（无分片）；`Config.upload.chunk.*` 对明文路径为历史遗留配置，前端已调用上传配置接口做预校验（后端仍按 50GB 兜底）
-- **客户端加密上传**（可选开关，`Config.encryption.enabled`）：每文件 DEK + 8 字节 nonce，按 `default_chunk_size` 分块 AES-GCM 后走 OSS Multipart Upload，落地写 `file_encryption` 表；DEK 由服务端用 `E2EE_MASTER_KEY` 包裹托管（**后端可解密，非零知识 E2EE**）；加密任务跳过秒传去重且 `FileEntity.hash` 置 NULL，去重代码保留在 `Config.encryption.dedup_enabled_for_encrypted` 预留开关后（从属于秒传总开关 `upload.instant_upload_enabled`；即使开启也回退为正常加密上传，避免复用明文对象造成静默加密降级）
+- **客户端加密上传**（可选开关，`Config.encryption.enabled`）：每文件 DEK + 8 字节 nonce，按 `default_chunk_size` 分块 AES-GCM 后走 OSS Multipart Upload，落地写 `file_encryption` 表；DEK 由服务端用 `E2EE_MASTER_KEYS` keyring 中**当前写入版本**（`encryption.master_key_version`，可按环境用 `ENCRYPTION__MASTER_KEY_VERSION` 覆盖）包裹托管（**后端可解密，非零知识 E2EE**），读取按 `file_encryption.key_version` 分派；加密任务跳过秒传去重且 `FileEntity.hash` 置 NULL，去重代码保留在 `Config.encryption.dedup_enabled_for_encrypted` 预留开关后（从属于秒传总开关 `upload.instant_upload_enabled`；即使开启也回退为正常加密上传，避免复用明文对象造成静默加密降级）
 - 文件元信息存 `file` 表（FileEntity），归属关系存 `drive_file_share` 表（owner/editor/viewer）
 - 详见 `docs/zh/upload-flow.md`
 
